@@ -1,0 +1,13 @@
+node_modules/
+android/app/build/
+android/build/
+android/.gradle/
+android/local.properties
+ios/App/build/
+ios/App/Pods/
+keys/
+android/keystore.properties
+dist/*.apk
+dist/*.ipa
+dist/*.aab
+.DS_Store

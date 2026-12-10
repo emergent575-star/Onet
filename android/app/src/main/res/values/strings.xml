@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">oNet</string>
+    <string name="title_activity_main">oNet</string>
+    <string name="package_name">app.onet.social</string>
+    <string name="custom_url_scheme">app.onet.social</string>
+</resources>

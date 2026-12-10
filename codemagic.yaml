@@ -1,0 +1,105 @@
+# Codemagic CI/CD for oNet (Capacitor app: web code in www/, native projects in ios/ and android/)
+# Start a build in Codemagic: Applications → oNet → Start new build → pick a workflow.
+
+workflows:
+
+  # 1) Unsigned 64-bit (arm64) IPA. No Apple account needed.
+  #    Install it on an iPhone with Sideloadly or AltStore (they sign it with your Apple ID).
+  ios-unsigned:
+    name: iOS – unsigned IPA (sideload)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      node: 22
+      xcode: latest
+      cocoapods: default
+    scripts:
+      - name: Install dependencies
+        script: npm ci
+      - name: Copy web app into the iOS project
+        script: npx cap sync ios
+      - name: Build unsigned arm64 IPA
+        script: |
+          set -eo pipefail
+          cd ios/App
+          xcodebuild -workspace App.xcworkspace -scheme App -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            -archivePath build/oNet.xcarchive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" archive | xcpretty
+          rm -rf build/Payload && mkdir -p build/Payload ../../dist
+          cp -R build/oNet.xcarchive/Products/Applications/App.app build/Payload/
+          (cd build && zip -qry ../../../dist/oNet-unsigned.ipa Payload)
+          lipo -info build/Payload/App.app/App
+    artifacts:
+      - dist/oNet-unsigned.ipa
+
+  # 2) Signed IPA uploaded to TestFlight / App Store Connect.
+  #    Needs a paid Apple Developer account. In Codemagic first add:
+  #      Team settings → Integrations → Developer Portal → an App Store Connect API key named "codemagic"
+  #      Team settings → Code signing identities → an iOS Distribution certificate (or let Codemagic create one)
+  #    and create the app "app.onet.social" in App Store Connect.
+  ios-testflight:
+    name: iOS – TestFlight / App Store
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    integrations:
+      app_store_connect: codemagic
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: app.onet.social
+      node: 22
+      xcode: latest
+      cocoapods: default
+    scripts:
+      - name: Install dependencies
+        script: npm ci
+      - name: Copy web app into the iOS project
+        script: npx cap sync ios
+      - name: Set build number
+        script: |
+          sed -i '' "s/CURRENT_PROJECT_VERSION = [0-9]*;/CURRENT_PROJECT_VERSION = ${BUILD_NUMBER:-1};/g" ios/App/App.xcodeproj/project.pbxproj
+      - name: Set up code signing
+        script: xcode-project use-profiles
+      - name: Build signed IPA
+        script: xcode-project build-ipa --workspace ios/App/App.xcworkspace --scheme App
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
+
+  # 3) Android APK (install directly) + AAB (for Google Play).
+  #    For release signing upload keys/onet-release.jks in Codemagic:
+  #      Team settings → Code signing identities → Android keystores, reference name "onet_keystore"
+  #    (alias: onet). Without it the build is signed with a debug key.
+  android:
+    name: Android – APK + AAB
+    instance_type: linux_x2
+    max_build_duration: 45
+    environment:
+      android_signing:
+        - onet_keystore
+      node: 22
+      java: 21
+    scripts:
+      - name: Install dependencies
+        script: npm ci
+      - name: Copy web app into the Android project
+        script: npx cap sync android
+      - name: Use the release keystore
+        script: |
+          if [ -n "$CM_KEYSTORE_PATH" ]; then
+            printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+              "$CM_KEYSTORE_PATH" "$CM_KEYSTORE_PASSWORD" "$CM_KEY_ALIAS" "$CM_KEY_PASSWORD" > android/keystore.properties
+          fi
+      - name: Build
+        script: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease bundleRelease -PversionCode=${BUILD_NUMBER:-3}
+    artifacts:
+      - android/app/build/outputs/apk/release/*.apk
+      - android/app/build/outputs/bundle/release/*.aab
