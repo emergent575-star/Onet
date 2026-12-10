@@ -25,4 +25,13 @@ end
 
 post_install do |installer|
   assertDeploymentTarget(installer)
+  # Newer Xcode versions only support iOS 15+; Capacitor's plugin podspecs still declare 14.0.
+  installer.pods_project.targets.each do |target|
+    target.build_configurations.each do |config|
+      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
+    end
+  end
+  installer.pods_project.build_configurations.each do |config|
+    config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
+  end
 end
