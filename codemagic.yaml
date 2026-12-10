@@ -14,24 +14,11 @@ workflows:
       xcode: latest
       cocoapods: default
     scripts:
-      - name: Install dependencies
-        script: npm ci
-      - name: Copy web app into the iOS project
-        script: npx cap sync ios
       - name: Build unsigned arm64 IPA
-        script: |
-          set -eo pipefail
-          cd ios/App
-          xcodebuild -workspace App.xcworkspace -scheme App -configuration Release \
-            -sdk iphoneos -destination 'generic/platform=iOS' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
-            -archivePath build/oNet.xcarchive \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" archive | xcpretty
-          rm -rf build/Payload && mkdir -p build/Payload ../../dist
-          cp -R build/oNet.xcarchive/Products/Applications/App.app build/Payload/
-          (cd build && zip -qry ../../../dist/oNet-unsigned.ipa Payload)
-          lipo -info build/Payload/App.app/App
+        script: ./scripts/build-ipa.sh
     artifacts:
-      - dist/oNet-unsigned.ipa
+      - dist/oNet.ipa
+      - dist/xcodebuild.log
 
   # 2) Signed IPA uploaded to TestFlight / App Store Connect.
   #    Needs a paid Apple Developer account. In Codemagic first add:
@@ -55,14 +42,18 @@ workflows:
       - name: Install dependencies
         script: npm ci
       - name: Copy web app into the iOS project
-        script: npx cap sync ios
+        script: |
+          npx cap sync ios
+          cd ios/App && pod install
       - name: Set build number
         script: |
           sed -i '' "s/CURRENT_PROJECT_VERSION = [0-9]*;/CURRENT_PROJECT_VERSION = ${BUILD_NUMBER:-1};/g" ios/App/App.xcodeproj/project.pbxproj
       - name: Set up code signing
         script: xcode-project use-profiles
       - name: Build signed IPA
-        script: xcode-project build-ipa --workspace ios/App/App.xcworkspace --scheme App
+        script: |
+          sed -i '' 's/ENABLE_USER_SCRIPT_SANDBOXING = YES;/ENABLE_USER_SCRIPT_SANDBOXING = NO;/g' ios/App/App.xcodeproj/project.pbxproj
+          xcode-project build-ipa --workspace ios/App/App.xcworkspace --scheme App
     artifacts:
       - build/ios/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log
