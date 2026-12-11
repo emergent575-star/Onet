@@ -284,3 +284,8 @@ svg{display:block}
 .orline::before,.orline::after{content:"";flex:1;height:1px;background:var(--border)}
 [data-guest]{display:flex;align-items:center;justify-content:center;gap:8px}
 .guest-ic{width:18px;height:18px}
+
+/* Staff role badge (set only from the database) */
+.role-pill{display:inline-flex;align-items:center;height:18px;padding:0 7px;border-radius:9px;font-size:11px;font-weight:700;letter-spacing:.2px;line-height:1;flex-shrink:0;margin-left:4px;background:var(--accent);color:#fff;vertical-align:middle}
+.role-pill.owner{background:linear-gradient(135deg,#2b4bff,#7856ff)}
+.pf h2 .role-pill{height:22px;font-size:12px;padding:0 9px}

@@ -267,7 +267,8 @@ function avatar(u, size=40, link=true){
   const st = u.avatar_url ? `background-image:url('${esc(u.avatar_url)}')` : `background:${esc(u.color)}`;
   return `<div class="av av${size}" style="${st}" ${link ? `data-go="#/u/${esc(u.handle)}"` : ''}>${u.avatar_url ? '' : esc((u.name || '?').trim()[0] || '?').toUpperCase()}</div>`;
 }
-const vbadge = u => u && u.verified ? ic('verified','vf') : '';
+const ROLE_LABEL = { owner:'Owner', staff:'oNet Staff' };
+const vbadge = u => !u ? '' : (u.verified ? ic('verified','vf') : '') + (ROLE_LABEL[u.role] ? `<span class="role-pill ${u.role}">${ROLE_LABEL[u.role]}</span>` : '');
 const media = p => p.image_url ? `<div class="media"><img src="${esc(p.image_url)}" alt="" loading="lazy"></div>` : '';
 
 function postHTML(p, opt={}){
@@ -377,7 +378,7 @@ V.user = h => {
   const j = new Date(u.created_at);
   const banner = u.banner_url ? `background-image:url('${esc(u.banner_url)}')` : `background:linear-gradient(135deg,${esc(u.color)},#0e0f12)`;
   const e = blocked ? {data:[]} : need(`user:${u.id}:${profTab}`, () => loadUserTab(u.id, profTab));
-  return headerHTML(esc(u.name) + (u.verified ? ' ' + ic('verified','vf').replace('class="vf"','class="vf" style="display:inline;vertical-align:-3px"') : ''), `${fmtN(u.posts_count)} posts`) +
+  return headerHTML(esc(u.name) + (u.verified ? ' ' + ic('verified','vf').replace('class="vf"','class="vf" style="display:inline;vertical-align:-3px"') : ''), `${fmtN(u.posts_count)} post${u.posts_count == 1 ? '' : 's'}`) +
     `<div class="banner" style="${banner}"></div>
     <div class="pf"><div class="avwrap">${avatar(u,134,false)}
       ${mine ? `<button class="btn btn-o" data-editprofile>Edit profile</button>` : S.guest ? followBtn(u) :
