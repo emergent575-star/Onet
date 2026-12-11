@@ -120,7 +120,17 @@ const GUEST_KEY = 'onet:guest';
 const isFollowing = id => S.following.has(id);
 const hidden = id => S.blocked.has(id);
 
-function addUser(u){ if (u && u.id) S.users[u.id] = Object.assign(S.users[u.id] || {}, u); return u; }
+const isBanned = u => !!(u && u.banned_at && (!u.banned_until || new Date(u.banned_until) > new Date()));
+/* Suspended accounts look like they don't exist: default photo, no profile details, can't be found in search. Their posts stay visible. */
+const gone = u => !!(u && u._gone);
+const goneView = u => Object.assign({}, u, { avatar_url:null, banner_url:null, bio:'', location:'', website:'', verified:false, role:null, color:'#8b98a5', _gone:true });
+function addUser(u){
+  if (!u || !u.id) return u;
+  const v = u.id !== S.me && isBanned(u) ? goneView(u) : u;
+  if (v !== u && S.users[u.id]) Object.assign(S.users[u.id], { _gone:false });
+  S.users[u.id] = Object.assign(S.users[u.id] || {}, v);
+  return u;
+}
 function addPost(r){
   if (!r || !r.id) return null;
   if (r.author) addUser(r.author);
@@ -233,7 +243,7 @@ async function loadSearch(raw){
     q(sb.from('posts').select(POST_SEL).ilike('text', `%${s}%`).order('created_at', {ascending:false}).limit(60)),
   ]);
   people.forEach(addUser); await ingest(posts);
-  return { people: people.map(u => u.id), posts: posts.map(p => p.id) };
+  return { people: people.filter(u => !gone(S.users[u.id])).map(u => u.id), posts: posts.map(p => p.id) };
 }
 async function loadTrends(){ return await q(sb.rpc('trending_hashtags', {lim:10})); }
 async function loadWho(){
@@ -290,6 +300,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyThe
 /* ---------- Components ---------- */
 function avatar(u, size=40, link=true){
   if (!u) return `<div class="av av${size}" style="background:var(--bg3)"></div>`;
+  if (gone(u)) return `<div class="av av${size} av-gone" ${link ? `data-go="#/u/${esc(u.handle)}"` : ''}>${ic('userF')}</div>`;
   const st = u.avatar_url ? `background-image:url('${esc(u.avatar_url)}')` : `background:${esc(u.color)}`;
   return `<div class="av av${size}" style="${st}" ${link ? `data-go="#/u/${esc(u.handle)}"` : ''}>${u.avatar_url ? '' : esc((u.name || '?').trim()[0] || '?').toUpperCase()}</div>`;
 }
@@ -400,6 +411,7 @@ V.user = h => {
   const uid = pe.data || userByHandle(h)?.id;
   const u = uid && S.users[uid];
   if (!u) return headerHTML(t('profile')) + (pe.err ? errHTML(pe.err) : pe.loading ? SPIN : emptyHTML(t('no_account_h'), t('try_another')));
+  if (gone(u)) return headerHTML(t('profile')) + `<div class="banner" style="background:var(--bg3)"></div><div class="pf"><div class="avwrap">${avatar(u,134,false)}</div><h2>@${esc(u.handle)}</h2></div>` + emptyHTML(t('no_account_h'), t('try_another'));
   const mine = u.id === S.me, blocked = S.blocked.has(u.id);
   const j = new Date(u.created_at);
   const banner = u.banner_url ? `background-image:url('${esc(u.banner_url)}')` : `background:linear-gradient(135deg,${esc(u.color)},#0e0f12)`;
@@ -422,7 +434,7 @@ V.user = h => {
 
 function trendHTML(tr, i){ return `<div class="trend" data-go="#/search/${encodeURIComponent(tr.tag)}"><div class="s">${t('trending', {i:i+1})}</div><div class="t">${esc(tr.tag)}</div><div class="s">${t('posts', {count:tr.posts, n:fmtN(tr.posts)})}</div></div>`; }
 const trendsBox = n => listOr(need('trends', loadTrends, 120e3), ts => ts.slice(0, n).map(trendHTML).join('') || `<div class="trend"><div class="s">${t('no_trends')}</div></div>`);
-const whoBox = (n, bio) => listOr(need('who', loadWho, 120e3), ids => ids.map(id => S.users[id]).filter(u => u && !isFollowing(u.id) && !hidden(u.id) && u.id !== S.me).slice(0, n).map(u => userCell(u, bio)).join('') || `<div class="trend"><div class="s">${t('following_everyone')}</div></div>`);
+const whoBox = (n, bio) => listOr(need('who', loadWho, 120e3), ids => ids.map(id => S.users[id]).filter(u => u && !gone(u) && !isFollowing(u.id) && !hidden(u.id) && u.id !== S.me).slice(0, n).map(u => userCell(u, bio)).join('') || `<div class="trend"><div class="s">${t('following_everyone')}</div></div>`);
 
 V.explore = () => `
   <div class="hdr"><div class="hdr-row" style="gap:12px"><button class="back mob-only" data-drawer style="margin-left:0">${avatar(me(),32,false)}</button>
@@ -469,7 +481,7 @@ V.messages = () => {
 V.dm = h => {
   const pe = need('profile:' + h.toLowerCase(), () => loadProfile(h), 60e3);
   const u = (pe.data && S.users[pe.data]) || userByHandle(h);
-  if (!u) return `<div class="chat">${headerHTML(t('message'))}${pe.loading ? SPIN : emptyHTML(t('no_account_h'), '')}</div>`;
+  if (!u || gone(u)) return `<div class="chat">${headerHTML(t('message'))}${pe.loading ? SPIN : emptyHTML(t('no_account_h'), '')}</div>`;
   const e = need('chat:' + u.id, () => loadChat(u.id), 60e3);
   const body = listOr(e, msgs => msgs.map((m, i) => { const mine = m.sender_id === S.me; const nx = msgs[i+1];
     const ts = Date.parse(m.created_at); const showT = !nx || nx.sender_id !== m.sender_id || Date.parse(nx.created_at) - ts > 5*MIN;
@@ -497,7 +509,7 @@ V.settings = () => headerHTML(t('settings')) + `
   <h3 style="border-top:1px solid var(--border)">${t('blocked_accounts')}</h3>
   ${listOr(need('blocked', loadBlocked, 5e3), ids => ids.map(id => S.users[id]).filter(Boolean).map(u => userCell(u)).join('') || `<div class="trend"><div class="s">${t('no_blocked')}</div></div>`)}
   <div class="ucell" data-deleteacct style="color:#f4212e;border-top:1px solid var(--border)"><div class="c"><div class="n">${t('delete_account')}</div><div class="h">${t('delete_account_sub')}</div></div></div>
-  <div class="foot" style="padding-top:20px">oNet 1.6</div></div>`;
+  <div class="foot" style="padding-top:20px">oNet 1.7</div></div>`;
 
 /* ---------- Guest mode ---------- */
 function guestBanner(){
@@ -534,11 +546,10 @@ V.guestSettings = () => headerHTML(t('settings')) + `
   <h3 style="border-top:1px solid var(--border)">${t('account')}</h3>
   <div class="ucell" data-signup><div class="c"><div class="n">${t('create_account')}</div><div class="h">${t('guest_bar_h')}</div></div></div>
   <div class="ucell" data-signin><div class="c"><div class="n">${t('sign_in')}</div></div></div>
-  <div class="foot" style="padding-top:20px">oNet 1.6</div></div>`;
+  <div class="foot" style="padding-top:20px">oNet 1.7</div></div>`;
 
 /* ---------- Banned screen ---------- */
 const RULE_KEYS = ['abuse','violence','child_safety','private_info','spam','impersonation','synthetic_media','copyright','sensitive','security'];
-const isBanned = u => !!(u && u.banned_at && (!u.banned_until || new Date(u.banned_until) > new Date()));
 function bannedScreen(u){
   const fmt = d => new Date(d).toLocaleDateString(LOCALE, { day:'numeric', month:'long', year:'numeric' });
   const known = RULE_KEYS.includes(u.ban_reason);
@@ -871,7 +882,7 @@ function newDM(){
     else rows = Object.values(S.users).filter(u => isFollowing(u.id)).slice(0, 20);
     rows.forEach(addUser);
     if (!$('#dmlist')) return;
-    $('#dmlist').innerHTML = rows.filter(u => u.id !== S.me && !hidden(u.id)).map(u => `<div class="ucell" data-dmto="${esc(u.handle)}">${avatar(u,40,false)}<div class="c"><div class="n">${esc(u.name)}${vbadge(u)}</div><div class="h">@${esc(u.handle)}</div></div></div>`).join('') ||
+    $('#dmlist').innerHTML = rows.filter(u => u.id !== S.me && !hidden(u.id) && !gone(S.users[u.id])).map(u => `<div class="ucell" data-dmto="${esc(u.handle)}">${avatar(u,40,false)}<div class="c"><div class="n">${esc(u.name)}${vbadge(u)}</div><div class="h">@${esc(u.handle)}</div></div></div>`).join('') ||
       `<div class="trend"><div class="s">${s ? t('no_people') : t('search_someone')}</div></div>`;
   };
   $('#dmq').oninput = () => { clearTimeout(dmT); dmT = setTimeout(draw, 250); }; draw(); setTimeout(() => $('#dmq').focus(), 50);

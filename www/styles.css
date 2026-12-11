@@ -313,3 +313,7 @@ svg{display:block}
 .role-pill{display:inline-flex;align-items:center;height:18px;padding:0 7px;border-radius:9px;font-size:11px;font-weight:700;letter-spacing:.2px;line-height:1;flex-shrink:0;margin-left:4px;background:var(--accent);color:#fff;vertical-align:middle}
 .role-pill.owner{background:linear-gradient(135deg,#2b4bff,#7856ff)}
 .pf h2 .role-pill{height:22px;font-size:12px;padding:0 9px}
+
+/* Suspended account: default photo */
+.av.av-gone{background:var(--bg3);display:flex;align-items:flex-end;justify-content:center;overflow:hidden}
+.av.av-gone .ic{width:78%;height:78%;fill:var(--muted);margin-bottom:-6%}
