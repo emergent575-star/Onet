@@ -28,7 +28,11 @@ svg{display:block}
 .logo-btn{width:52px;height:52px;border-radius:50%;display:flex;align-items:center;justify-content:center;margin:2px 0}
 .logo-btn:hover{background:var(--bg3)}
 .mark{width:34px;height:34px}
-.mark .ring{stroke:var(--logo)} .mark .gap{fill:var(--bg)}
+.mark{fill:var(--logo)}
+.wordmark{display:inline-flex;align-items:flex-end;color:var(--logo);font-weight:800;letter-spacing:-.04em;line-height:1;font-size:32px;font-family:-apple-system,"SF Pro Display","Helvetica Neue",Inter,Arial,sans-serif}
+.wordmark .wm-o{fill:var(--logo);height:.69em;width:auto;margin-right:.04em;margin-bottom:.205em}
+.onb-mark .wordmark{font-size:min(150px,22vw)}
+.mhdr-logo{display:flex}.mhdr .wordmark{font-size:26px}
 .nav a{display:flex;align-items:center;gap:20px;padding:12px;border-radius:999px;color:var(--text);font-size:20px;width:max-content}
 .nav a:hover{background:var(--bg3)}
 .nav a.on{font-weight:700}
@@ -216,7 +220,7 @@ svg{display:block}
 .onb{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:calc(24px + var(--st)) 24px calc(24px + var(--sb))}
 .onb-in{display:flex;gap:48px;align-items:center;max-width:1000px;width:100%}
 .onb-mark{flex:1;display:flex;justify-content:center}
-.onb-mark svg{width:min(340px,60vw);height:auto}
+.onb-mark>svg{width:min(340px,60vw);height:auto}
 .onb-form{flex:1;max-width:400px}
 .onb h1{font-size:56px;font-weight:800;letter-spacing:-1.5px;margin:0 0 32px;line-height:1.05}
 .onb h2{font-size:28px;font-weight:800;margin:0 0 20px}
@@ -263,7 +267,7 @@ svg{display:block}
   .composer textarea{font-size:18px}
   .onb{align-items:flex-start;padding-top:calc(16px + var(--st))}
   .onb-in{flex-direction:column;gap:12px}
-  .onb-mark svg{width:56px}
+  .onb-mark>svg{width:56px} .onb-mark .wordmark{font-size:54px}
   .onb h1{font-size:30px;margin-bottom:6px;letter-spacing:-.5px}
   .onb h2{font-size:20px;margin-bottom:10px}
   .onb .field{margin:8px 0}

@@ -40,7 +40,9 @@ const P = {
   person:'M10 4c-1.105 0-2 .9-2 2s.895 2 2 2 2-.9 2-2-.895-2-2-2zM6 6c0-2.21 1.791-4 4-4s4 1.79 4 4-1.791 4-4 4-4-1.79-4-4zm13 4v3h2v-3h3V8h-3V5h-2v3h-3v2h3zM3.651 19h12.698c-.337-1.8-1.023-3.21-1.945-4.19C13.318 13.65 11.838 13 10 13s-3.317.65-4.404 1.81c-.922.98-1.608 2.39-1.945 4.19zm.486-5.56C5.627 11.85 7.648 11 10 11s4.373.85 5.863 2.44c1.477 1.58 2.366 3.8 2.632 6.46l.11 1.1H1.395l.11-1.1c.266-2.66 1.155-4.88 2.632-6.46z',
 };
 const ic = (n, cls='ic') => `<svg viewBox="0 0 24 24" class="${cls}"><path d="${P[n]}"/></svg>`;
-const MARK = `<svg class="mark" viewBox="0 0 100 100"><circle class="ring" cx="48" cy="54" r="30" fill="none" stroke-width="17"/><circle class="gap" cx="70.5" cy="31.5" r="13"/><circle cx="70.5" cy="31.5" r="9" fill="#2B4BFF"/></svg>`;
+const MARK_D = "M100 132 C150 95 290 92 366 48 C341 105 324 160 329 214 A140 140 0 1 1 100 132 Z M264 235 A72 72 0 1 0 120 235 A72 72 0 1 0 264 235 Z";
+const MARK = `<svg class="mark" viewBox="40 40 340 340"><path fill-rule="evenodd" d="${MARK_D}"/></svg>`;
+const WORDMARK = `<span class="wordmark"><svg class="wm-o" viewBox="52 46 318 332"><path fill-rule="evenodd" d="${MARK_D}"/></svg><span>net</span></span>`;
 
 /* ---------- Helpers ---------- */
 const $ = (s, r=document) => r.querySelector(s);
@@ -334,7 +336,7 @@ let feedTab = 'foryou', profTab = 'posts';
 V.home = () => {
   const e = need('feed:' + feedTab, () => loadFeed(feedTab));
   return `<div class="hdr home">
-    <div class="mhdr"><span data-drawer>${avatar(me(),32,false)}</span><a href="#/home" data-top>${MARK}</a><span style="width:32px"></span></div>
+    <div class="mhdr"><span data-drawer>${avatar(me(),32,false)}</span><a href="#/home" data-top class="mhdr-logo">${WORDMARK}</a><span style="width:32px"></span></div>
     <div class="tabs"><button class="${feedTab==='foryou'?'on':''}" data-tab="foryou">For you</button>${S.guest ? '' : `<button class="${feedTab==='following'?'on':''}" data-tab="following">Following</button>`}</div>
   </div>
   ${S.guest ? guestBanner() : ''}
@@ -511,7 +513,7 @@ V.guestSettings = () => headerHTML('Settings') + `
 let authMode = 'signup';
 function authScreen(msg){
   const su = authMode === 'signup';
-  $('#app').innerHTML = `<div class="onb"><div class="onb-in"><div class="onb-mark">${MARK.replace('class="mark"','class="mark big"')}</div><div class="onb-form">
+  $('#app').innerHTML = `<div class="onb"><div class="onb-in"><div class="onb-mark">${WORDMARK}</div><div class="onb-form">
     <h1>Happening now</h1><h2>${su ? 'Join oNet today.' : 'Sign in to oNet'}</h2>
     ${msg ? `<div class="box" style="padding:12px 16px;margin-bottom:12px;border-color:var(--accent);background:var(--accent-soft)">${msg}</div>` : ''}
     <form id="authf">
