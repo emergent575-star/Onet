@@ -509,6 +509,40 @@ V.guestSettings = () => headerHTML('Settings') + `
   <div class="ucell" data-signin><div class="c"><div class="n">Sign in</div></div></div>
   <div class="foot" style="padding-top:20px">oNet 1.2</div></div>`;
 
+/* ---------- Banned screen ---------- */
+const RULES = {
+  abuse:['Abuse and harassment','Do not threaten, target, or repeatedly harass people; hateful conduct aimed at protected groups is also restricted.'],
+  violence:['Violence and criminal activity','Content that threatens or glorifies violence, promotes terrorism, or facilitates serious criminal activity may violate the rules.'],
+  child_safety:['Child safety','Any sexual exploitation or abuse involving minors is prohibited and may be reported to law enforcement.'],
+  private_info:['Private information','Sharing someone’s sensitive personal information without permission, such as a home address, private phone number, or financial details, can violate the rules.'],
+  spam:['Platform manipulation and spam','Do not use fake accounts, coordinated engagement, mass-following, repetitive posts, scams, or automation intended to artificially inflate reach.'],
+  impersonation:['Impersonation and authenticity','Do not pretend to be another person, organization, or public institution in a deceptive way. Misleading identity or coordinated inauthentic behavior can trigger enforcement.'],
+  synthetic_media:['Synthetic or manipulated media','Deceptively edited or AI-generated media may be restricted, especially when it could cause serious harm or mislead people about real events.'],
+  copyright:['Copyright and trademarks','Posting material you do not own may lead to takedowns or account penalties, particularly after a valid rights-holder complaint.'],
+  sensitive:['Sensitive content','Adult content, graphic violence, and other sensitive material may require labeling or may be restricted in certain locations and contexts.'],
+  security:['Platform use and security','Attempts to evade enforcement, compromise accounts, abuse the API, or interfere with oNet’s systems are prohibited.'],
+};
+const isBanned = u => !!(u && u.banned_at && (!u.banned_until || new Date(u.banned_until) > new Date()));
+function bannedScreen(u){
+  const fmt = d => new Date(d).toLocaleDateString(undefined, { day:'numeric', month:'long', year:'numeric' });
+  const [rt, rd] = RULES[u.ban_reason] || ['Breaking the oNet Rules', 'This account broke one or more of the oNet Rules below.'];
+  $('#app').innerHTML = `<div class="onb ban"><div class="ban-in">
+    <div class="ban-logo">${WORDMARK}</div>
+    <div class="ban-icon"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 2a8 8 0 0 1 6.32 12.9L7.1 5.68A7.96 7.96 0 0 1 12 4Zm0 16a8 8 0 0 1-6.32-12.9L16.9 18.32A7.96 7.96 0 0 1 12 20Z"/></svg></div>
+    <h1>Your account is suspended</h1>
+    <p class="ban-lead">After careful review, we determined that <b>@${esc(u.handle)}</b> broke the oNet Rules. ${u.banned_until ? `You can use oNet again on <b>${fmt(u.banned_until)}</b>.` : 'This suspension is permanent.'}</p>
+    <div class="ban-card">
+      <div class="ban-row"><span>Account</span><b>${esc(u.name)} · @${esc(u.handle)}</b></div>
+      <div class="ban-row"><span>Suspended on</span><b>${fmt(u.banned_at)}</b></div>
+      <div class="ban-row"><span>Duration</span><b>${u.banned_until ? 'Until ' + fmt(u.banned_until) : 'Permanent'}</b></div>
+      <div class="ban-row col"><span>Rule broken</span><b class="ban-rule">${esc(rt)}</b><p>${esc(rd)}</p></div>
+    </div>
+    <p class="ban-note">While suspended you can't post, reply, like, repost, follow, bookmark or send messages.</p>
+    <details class="ban-rules"><summary>The oNet Rules</summary><ul>${Object.entries(RULES).map(([k,[t,d]]) => `<li class="${k===u.ban_reason?'hit':''}"><b>${t}</b> — ${d}</li>`).join('')}</ul></details>
+    <button class="btn btn-o" data-banout>Sign out</button>
+  </div></div>`;
+}
+
 /* ---------- Auth screens ---------- */
 let authMode = 'signup';
 function authScreen(msg){
@@ -595,6 +629,7 @@ function shell(route, content){
 let lastRoute = '', booting = true;
 function render(keepScroll){
   applyTheme();
+  if (S.me && isBanned(me())) return bannedScreen(me());
   if (booting) { $('#app').innerHTML = `<div class="onb"><div class="onb-mark">${MARK.replace('class="mark"','class="mark big"')}</div></div>`; return; }
   if (!S.me && !S.guest) return authScreen();
   if (!me()) { $('#app').innerHTML = SPIN; return; }
@@ -911,6 +946,7 @@ document.addEventListener('click', e => {
   if (c('[data-drawer]')) return drawer();
   if (c('[data-retry]')) { invalidate(''); for (const k of Object.keys(L)) if (L[k].err) delete L[k]; return render(true); }
   if (c('[data-back]')) { if (history.length > 1) history.back(); else location.hash = '#/home'; return; }
+  if (c('[data-banout]')) { sb.auth.signOut(); return; }
   if (c('[data-logout]')) { if (confirm('Log out of oNet?')) sb.auth.signOut(); return; }
   if (c('[data-deleteacct]')) {
     if (prompt('This permanently deletes your account, posts and messages. Type DELETE to confirm.') !== 'DELETE') return;

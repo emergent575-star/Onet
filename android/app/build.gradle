@@ -21,8 +21,8 @@ android {
         applicationId "app.onet.social"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode((project.findProperty("versionCode") ?: "5") as Integer)
-        versionName "1.4"
+        versionCode((project.findProperty("versionCode") ?: "6") as Integer)
+        versionName "1.5"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
