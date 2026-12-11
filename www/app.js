@@ -44,25 +44,49 @@ const MARK_D = "M100 132 C150 95 290 92 366 48 C341 105 324 160 329 214 A140 140
 const MARK = `<svg class="mark" viewBox="40 40 340 340"><path fill-rule="evenodd" d="${MARK_D}"/></svg>`;
 const WORDMARK = `<span class="wordmark"><svg class="wm-o" viewBox="52 46 318 332"><path fill-rule="evenodd" d="${MARK_D}"/></svg><span>net</span></span>`;
 
+/* ---------- Language ---------- */
+const I18N = window.ONET_I18N;
+const LANGS = ['en','no','ja','ru','pl'];
+function detectLang(){
+  const saved = localStorage.getItem('onet:lang'); if (LANGS.includes(saved)) return saved;
+  const n = (navigator.language || 'en').toLowerCase();
+  if (/^(nb|nn|no)\b/.test(n)) return 'no';
+  return LANGS.find(l => n.startsWith(l)) || 'en';
+}
+let LANG = detectLang(), LOCALE = I18N[LANG]._locale;
+document.documentElement.lang = LOCALE;
+function t(key, v = {}){
+  const D = I18N[LANG], E = I18N.en;
+  let k = key;
+  if ('n' in v || 'count' in v) {
+    const cnt = 'count' in v ? v.count : v.n;
+    const f = new Intl.PluralRules(LOCALE).select(cnt);
+    k = [key + '_' + f, key + '_other', key].find(x => x in D || x in E);
+  }
+  const str = D[k] ?? E[k] ?? E[key + '_other'] ?? key;
+  return str.replace(/\{(\w+)\}/g, (m, x) => x in v ? v[x] : m);
+}
+function setLang(l){ if (!LANGS.includes(l)) return; LANG = l; LOCALE = I18N[l]._locale; localStorage.setItem('onet:lang', l); document.documentElement.lang = LOCALE; render(true); }
+
 /* ---------- Helpers ---------- */
 const $ = (s, r=document) => r.querySelector(s);
 const $$ = (s, r=document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const MIN = 60e3, HR = 60*MIN, DAY = 24*HR;
 const fmtN = n => (n = n || 0) < 1000 ? String(n) : n < 1e4 ? (n/1e3).toFixed(1).replace(/\.0$/,'')+'K' : n < 1e6 ? Math.floor(n/1e3)+'K' : (n/1e6).toFixed(1).replace(/\.0$/,'')+'M';
-const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const monthYear = ts => new Date(ts).toLocaleDateString(LOCALE, { month:'long', year:'numeric' });
 const SPIN = '<div class="spin"><i></i></div>';
 function ago(ts){
   const d = Date.now() - ts;
-  if (d < MIN) return Math.max(1, Math.floor(d/1e3)) + 's';
-  if (d < HR) return Math.floor(d/MIN) + 'm';
-  if (d < DAY) return Math.floor(d/HR) + 'h';
-  const t = new Date(ts), now = new Date();
-  return MON[t.getMonth()] + ' ' + t.getDate() + (t.getFullYear() !== now.getFullYear() ? ', ' + t.getFullYear() : '');
+  if (d < MIN) return t('ago_s', {n:Math.max(1, Math.floor(d/1e3))});
+  if (d < HR) return t('ago_m', {n:Math.floor(d/MIN)});
+  if (d < DAY) return t('ago_h', {n:Math.floor(d/HR)});
+  const dt = new Date(ts), now = new Date();
+  return dt.toLocaleDateString(LOCALE, dt.getFullYear() !== now.getFullYear() ? { month:'short', day:'numeric', year:'numeric' } : { month:'short', day:'numeric' });
 }
 function fullTime(ts){
-  const t = new Date(ts); let h = t.getHours(); const ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12;
-  return `${h}:${String(t.getMinutes()).padStart(2,'0')} ${ap} · ${MON[t.getMonth()]} ${t.getDate()}, ${t.getFullYear()}`;
+  const dt = new Date(ts);
+  return `${dt.toLocaleTimeString(LOCALE, { hour:'numeric', minute:'2-digit' })} · ${dt.toLocaleDateString(LOCALE, { month:'short', day:'numeric', year:'numeric' })}`;
 }
 function rich(text){
   return esc(text)
@@ -72,7 +96,7 @@ function rich(text){
 }
 function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 2400); }
 function haptic(){ try { window.Capacitor?.Plugins?.Haptics?.impact({style:'LIGHT'}); } catch(e){} }
-const errMsg = e => (e && (e.message || e.error_description)) || 'Something went wrong. Try again.';
+const errMsg = e => (e && (e.message || e.error_description)) || t('err_generic');
 async function q(promise){ const {data, error} = await promise; if (error) throw error; return data; }
 
 /* ---------- Supabase ---------- */
@@ -269,21 +293,21 @@ function avatar(u, size=40, link=true){
   const st = u.avatar_url ? `background-image:url('${esc(u.avatar_url)}')` : `background:${esc(u.color)}`;
   return `<div class="av av${size}" style="${st}" ${link ? `data-go="#/u/${esc(u.handle)}"` : ''}>${u.avatar_url ? '' : esc((u.name || '?').trim()[0] || '?').toUpperCase()}</div>`;
 }
-const ROLE_LABEL = { owner:'Owner', staff:'oNet Staff' };
-const vbadge = u => !u ? '' : (u.verified ? ic('verified','vf') : '') + (ROLE_LABEL[u.role] ? `<span class="role-pill ${u.role}">${ROLE_LABEL[u.role]}</span>` : '');
+const ROLES = ['owner','staff'];
+const vbadge = u => !u ? '' : (u.verified ? ic('verified','vf') : '') + (ROLES.includes(u.role) ? `<span class="role-pill ${u.role}">${t('role_' + u.role)}</span>` : '');
 const media = p => p.image_url ? `<div class="media"><img src="${esc(p.image_url)}" alt="" loading="lazy"></div>` : '';
 
 function postHTML(p, opt={}){
   const u = S.users[p.author_id]; if (!u) return '';
   const liked = S.liked.has(p.id), rted = S.reposted.has(p.id), bm = S.bookmarks.has(p.id);
   const parent = p.reply_to && S.posts[p.reply_to]; const pu = parent && S.users[parent.author_id];
-  const ctx = opt.rtBy ? `<div class="ctx">${ic('rt')}${opt.rtBy === S.me ? 'You' : esc(S.users[opt.rtBy]?.name || 'Someone')} reposted</div>` : '';
+  const ctx = opt.rtBy ? `<div class="ctx">${ic('rt')}${opt.rtBy === S.me ? t('you_reposted') : t('reposted_by', {name: esc(S.users[opt.rtBy]?.name || t('someone'))})}</div>` : '';
   return `<article class="post${opt.parent?' parent':''}${ctx?' hasctx':''}" data-post="${p.id}">${ctx}
     <div class="avcol">${avatar(u)}${opt.parent?'<div class="thread-line"></div>':''}</div>
     <div class="col">
       <div class="meta"><a class="nm" href="#/u/${esc(u.handle)}" data-stop>${esc(u.name)}</a>${vbadge(u)}<span class="hd">@${esc(u.handle)}</span><span class="dt">· ${ago(p.ts)}</span>
-        ${opt.noacts ? '' : `<button class="more" data-menu="${p.id}" aria-label="More">${ic('more')}</button>`}</div>
-      ${pu && !opt.parent && !opt.inThread ? `<div class="rto">Replying to <a href="#/u/${esc(pu.handle)}" data-stop>@${esc(pu.handle)}</a></div>` : ''}
+        ${opt.noacts ? '' : `<button class="more" data-menu="${p.id}" aria-label="${t('more')}">${ic('more')}</button>`}</div>
+      ${pu && !opt.parent && !opt.inThread ? `<div class="rto">${t('replying_to', {handle:`<a href="#/u/${esc(pu.handle)}" data-stop>@${esc(pu.handle)}</a>`})}</div>` : ''}
       <div class="txt">${rich(p.text)}</div>${media(p)}
       ${opt.noacts ? '' : actsHTML(p, liked, rted, bm)}
     </div></article>`;
@@ -301,10 +325,10 @@ function actsHTML(p, liked, rted, bm, full){
 }
 function followBtn(u){
   if (u.id === S.me) return '';
-  if (S.guest) return `<button class="btn btn-d" data-needauth>Follow</button>`;
-  if (S.blocked.has(u.id)) return `<button class="btn btn-o unf" data-unblock="${u.id}">Blocked</button>`;
+  if (S.guest) return `<button class="btn btn-d" data-needauth>${t('follow')}</button>`;
+  if (S.blocked.has(u.id)) return `<button class="btn btn-o unf" data-unblock="${u.id}">${t('blocked')}</button>`;
   const f = isFollowing(u.id);
-  return `<button class="btn ${f?'btn-o unf':'btn-d'}" data-follow="${u.id}">${f?'Following':'Follow'}</button>`;
+  return `<button class="btn ${f?'btn-o unf':'btn-d'}" data-follow="${u.id}">${f?t('following'):t('follow')}</button>`;
 }
 function userCell(u, withBio){
   return `<div class="ucell" data-go="#/u/${esc(u.handle)}">${avatar(u)}<div class="c"><div class="n">${esc(u.name)}${vbadge(u)}</div><div class="h">@${esc(u.handle)}</div>${withBio && u.bio ? `<div class="b">${rich(u.bio)}</div>`:''}</div>${followBtn(u)}</div>`;
@@ -319,15 +343,15 @@ function ringSVG(len){
 function composerHTML(id, placeholder, replyTo){
   return `<div class="composer" data-composer="${id}" ${replyTo?`data-replyto="${replyTo}"`:''}>${avatar(me())}<div class="body">
     <textarea placeholder="${placeholder}" rows="1" maxlength="1000"></textarea><div class="att-slot"></div>
-    <div class="tools"><div class="l"><label class="tbtn" title="Media">${ic('image')}<input type="file" accept="image/*" hidden data-file></label>
-    <button class="tbtn" data-emoji title="Emoji">${ic('smile')}</button></div>
-    <div class="r"><span class="ring-slot"></span><button class="btn btn-p" data-submit disabled>${replyTo?'Reply':'Post'}</button></div></div></div></div>`;
+    <div class="tools"><div class="l"><label class="tbtn" title="${t('media')}">${ic('image')}<input type="file" accept="image/*" hidden data-file></label>
+    <button class="tbtn" data-emoji title="${t('emoji')}">${ic('smile')}</button></div>
+    <div class="r"><span class="ring-slot"></span><button class="btn btn-p" data-submit disabled>${replyTo?t('reply'):t('post')}</button></div></div></div></div>`;
 }
 function headerHTML(title, sub, back=true){
   return `<div class="hdr"><div class="hdr-row">${back?`<button class="back" data-back>${ic('back')}</button>`:''}<div><h1>${title}</h1>${sub?`<div class="sub">${sub}</div>`:''}</div></div></div>`;
 }
 const emptyHTML = (h, p) => `<div class="empty"><h2>${h}</h2><p>${p}</p></div>`;
-const errHTML = e => `<div class="empty"><h2>Couldn't load this</h2><p>${esc(errMsg(e))}</p><button class="btn btn-p" style="margin-top:20px" data-retry>Try again</button></div>`;
+const errHTML = e => `<div class="empty"><h2>${t('couldnt_load')}</h2><p>${esc(errMsg(e))}</p><button class="btn btn-p" style="margin-top:20px" data-retry>${t('try_again')}</button></div>`;
 function listOr(e, fn){ if (e.data) return fn(e.data); if (e.err) return errHTML(e.err); return SPIN; }
 
 /* ---------- Views ---------- */
@@ -337,37 +361,37 @@ V.home = () => {
   const e = need('feed:' + feedTab, () => loadFeed(feedTab));
   return `<div class="hdr home">
     <div class="mhdr"><span data-drawer>${avatar(me(),32,false)}</span><a href="#/home" data-top class="mhdr-logo">${WORDMARK}</a><span style="width:32px"></span></div>
-    <div class="tabs"><button class="${feedTab==='foryou'?'on':''}" data-tab="foryou">For you</button>${S.guest ? '' : `<button class="${feedTab==='following'?'on':''}" data-tab="following">Following</button>`}</div>
+    <div class="tabs"><button class="${feedTab==='foryou'?'on':''}" data-tab="foryou">${t('for_you')}</button>${S.guest ? '' : `<button class="${feedTab==='following'?'on':''}" data-tab="following">${t('following')}</button>`}</div>
   </div>
   ${S.guest ? guestBanner() : ''}
-  ${pending.length ? `<div class="newpill"><button data-shownew><span class="avs">${[...new Set(pending.map(id => S.posts[id]?.author_id))].slice(0,3).map(id => avatar(S.users[id],32,false)).join('')}</span>Show ${pending.length} post${pending.length>1?'s':''}</button></div>`:''}
-  ${S.guest ? '' : `<div class="dcomp">${composerHTML('home', "What's happening?!")}</div>`}
+  ${pending.length ? `<div class="newpill"><button data-shownew><span class="avs">${[...new Set(pending.map(id => S.posts[id]?.author_id))].slice(0,3).map(id => avatar(S.users[id],32,false)).join('')}</span>${t('show_posts', {n:pending.length})}</button></div>`:''}
+  ${S.guest ? '' : `<div class="dcomp">${composerHTML('home', t('whats_happening_q'))}</div>`}
   <div class="feed">${listOr(e, items => { const list = feedView(items, feedTab);
-    return list.map(it => postHTML(S.posts[it.id], {rtBy:it.rtBy})).join('') + (list.length >= 20 ? `<button class="showmore" style="width:100%" data-more>Show more</button>` : '') ||
-      (feedTab === 'following' ? emptyHTML('Welcome to your timeline', 'Follow people to see their posts here. Check Explore for people to follow.') : emptyHTML('Be the first to post', 'Nothing here yet — say hello to oNet! 👋')); })}</div>`;
+    return list.map(it => postHTML(S.posts[it.id], {rtBy:it.rtBy})).join('') + (list.length >= 20 ? `<button class="showmore" style="width:100%" data-more>${t('show_more')}</button>` : '') ||
+      (feedTab === 'following' ? emptyHTML(t('empty_timeline_h'), t('empty_timeline_p')) : emptyHTML(t('empty_first_h'), t('empty_first_p'))); })}</div>`;
 };
 
 const viewed = new Set();
 V.post = id => {
   const e = need('post:' + id, () => loadThread(id));
-  if (!e.data) return headerHTML('Post') + (e.err ? errHTML(e.err) : e.loading ? SPIN : emptyHTML('This post was deleted', 'Try searching for something else.'));
+  if (!e.data) return headerHTML(t('post_title')) + (e.err ? errHTML(e.err) : e.loading ? SPIN : emptyHTML(t('deleted_h'), t('try_else')));
   const p = S.posts[id];
-  if (!p) return headerHTML('Post') + emptyHTML('This post was deleted', 'Try searching for something else.');
+  if (!p) return headerHTML(t('post_title')) + emptyHTML(t('deleted_h'), t('try_else'));
   if (!viewed.has(id) && !S.guest) { viewed.add(id); p.views++; sb.rpc('bump_views', {post_ids:[id]}).then(() => {}); }
   const u = S.users[p.author_id]; const liked = S.liked.has(p.id), rted = S.reposted.has(p.id), bm = S.bookmarks.has(p.id);
   const par = p.reply_to && S.posts[p.reply_to]; const pu = par && S.users[par.author_id];
-  const st = [p.repost_count && `<span><b>${fmtN(p.repost_count)}</b> Repost${p.repost_count==1?'':'s'}</span>`, p.like_count && `<span><b>${fmtN(p.like_count)}</b> Like${p.like_count==1?'':'s'}</span>`].filter(Boolean).join(' &nbsp; ');
-  return headerHTML('Post') +
+  const st = [p.repost_count && `<span>${t('reposts', {count:p.repost_count, n:`<b>${fmtN(p.repost_count)}</b>`})}</span>`, p.like_count && `<span>${t('likes', {count:p.like_count, n:`<b>${fmtN(p.like_count)}</b>`})}</span>`].filter(Boolean).join(' &nbsp; ');
+  return headerHTML(t('post_title')) +
     e.data.chain.map(x => S.posts[x] && postHTML(S.posts[x], {parent:true})).join('') +
     `<div class="detail" data-post="${p.id}" data-nonav>
       <div class="top">${avatar(u)}<div style="flex:1;min-width:0"><div class="meta"><a class="nm" href="#/u/${esc(u.handle)}">${esc(u.name)}</a>${vbadge(u)}<button class="more" data-menu="${p.id}">${ic('more')}</button></div><div class="meta"><span class="hd">@${esc(u.handle)}</span></div></div></div>
-      ${pu ? `<div class="rto" style="margin-top:12px">Replying to <a href="#/u/${esc(pu.handle)}">@${esc(pu.handle)}</a></div>`:''}
+      ${pu ? `<div class="rto" style="margin-top:12px">${t('replying_to', {handle:`<a href="#/u/${esc(pu.handle)}">@${esc(pu.handle)}</a>`})}</div>`:''}
       <div class="txt">${rich(p.text)}</div>${media(p)}
-      <div class="when">${fullTime(p.ts)} · <b>${fmtN(p.views)}</b> Views</div>
+      <div class="when">${fullTime(p.ts)} · ${t('views', {count:p.views, n:`<b>${fmtN(p.views)}</b>`})}</div>
       ${st ? `<div class="when" style="display:flex;gap:4px">${st}</div>`:''}
       ${actsHTML(p, liked, rted, bm, true)}
     </div>
-    ${S.guest ? `<div class="reply-bar" data-needauth style="cursor:pointer;color:var(--muted)">${avatar(GUEST,40,false)}Sign in to reply</div>` : composerHTML('reply-'+p.id, 'Post your reply', p.id)}
+    ${S.guest ? `<div class="reply-bar" data-needauth style="cursor:pointer;color:var(--muted)">${avatar(GUEST,40,false)}${t('sign_in_to_reply')}</div>` : composerHTML('reply-'+p.id, t('post_your_reply'), p.id)}
     ${e.data.replies.map(r => S.posts[r]).filter(r => r && !hidden(r.author_id)).map(r => postHTML(r, {inThread:true})).join('')}`;
 };
 
@@ -375,36 +399,36 @@ V.user = h => {
   const pe = need('profile:' + h.toLowerCase(), () => loadProfile(h), 15e3);
   const uid = pe.data || userByHandle(h)?.id;
   const u = uid && S.users[uid];
-  if (!u) return headerHTML('Profile') + (pe.err ? errHTML(pe.err) : pe.loading ? SPIN : emptyHTML("This account doesn't exist", 'Try searching for another.'));
+  if (!u) return headerHTML(t('profile')) + (pe.err ? errHTML(pe.err) : pe.loading ? SPIN : emptyHTML(t('no_account_h'), t('try_another')));
   const mine = u.id === S.me, blocked = S.blocked.has(u.id);
   const j = new Date(u.created_at);
   const banner = u.banner_url ? `background-image:url('${esc(u.banner_url)}')` : `background:linear-gradient(135deg,${esc(u.color)},#0e0f12)`;
   const e = blocked ? {data:[]} : need(`user:${u.id}:${profTab}`, () => loadUserTab(u.id, profTab));
-  return headerHTML(esc(u.name) + (u.verified ? ' ' + ic('verified','vf').replace('class="vf"','class="vf" style="display:inline;vertical-align:-3px"') : ''), `${fmtN(u.posts_count)} post${u.posts_count == 1 ? '' : 's'}`) +
+  return headerHTML(esc(u.name) + (u.verified ? ' ' + ic('verified','vf').replace('class="vf"','class="vf" style="display:inline;vertical-align:-3px"') : ''), t('posts', {count:u.posts_count, n:fmtN(u.posts_count)})) +
     `<div class="banner" style="${banner}"></div>
     <div class="pf"><div class="avwrap">${avatar(u,134,false)}
-      ${mine ? `<button class="btn btn-o" data-editprofile>Edit profile</button>` : S.guest ? followBtn(u) :
+      ${mine ? `<button class="btn btn-o" data-editprofile>${t('edit_profile')}</button>` : S.guest ? followBtn(u) :
         `<div style="display:flex;gap:8px"><button class="btn btn-o" style="width:36px;padding:0;display:flex;align-items:center;justify-content:center" data-umenu="${u.id}">${ic('more')}</button>${blocked?'':`<button class="btn btn-o" style="width:36px;padding:0;display:flex;align-items:center;justify-content:center" data-dm="${esc(u.handle)}">${ic('mail')}</button>`}${followBtn(u)}</div>`}</div>
       <h2>${esc(u.name)}${vbadge(u)}</h2><div class="hd">@${esc(u.handle)}</div>
       ${u.bio ? `<div class="bio">${rich(u.bio)}</div>` : '<div style="height:12px"></div>'}
-      <div class="info">${u.location?`<span>${ic('pin')}${esc(u.location)}</span>`:''}${u.website?`<span>${ic('link')}<a href="https://${esc(u.website.replace(/^https?:\/\//,''))}" target="_blank" rel="noopener">${esc(u.website.replace(/^https?:\/\//,''))}</a></span>`:''}<span>${ic('cal')}Joined ${MON[j.getMonth()]} ${j.getFullYear()}</span></div>
-      <div class="cnt"><span><b>${fmtN(u.following_count)}</b> Following</span><span><b>${fmtN(u.followers_count)}</b> Followers</span></div>
+      <div class="info">${u.location?`<span>${ic('pin')}${esc(u.location)}</span>`:''}${u.website?`<span>${ic('link')}<a href="https://${esc(u.website.replace(/^https?:\/\//,''))}" target="_blank" rel="noopener">${esc(u.website.replace(/^https?:\/\//,''))}</a></span>`:''}<span>${ic('cal')}${t('joined', {date: monthYear(j)})}</span></div>
+      <div class="cnt"><span>${t('following_n', {n:`<b>${fmtN(u.following_count)}</b>`, count:u.following_count})}</span><span>${t('followers', {n:`<b>${fmtN(u.followers_count)}</b>`, count:u.followers_count})}</span></div>
     </div>
-    ${blocked ? emptyHTML(`@${esc(u.handle)} is blocked`, 'You won\'t see their posts. Tap "Blocked" to unblock.') : `
-    <div class="tabs ptabs">${(S.guest ? ['posts','replies','media'] : ['posts','replies','media','likes']).map(t => `<button class="${profTab===t?'on':''}" data-ptab="${t}">${t[0].toUpperCase()+t.slice(1)}</button>`).join('')}</div>
+    ${blocked ? emptyHTML(t('is_blocked', {handle:'@'+esc(u.handle)}), esc(t('is_blocked_p'))) : `
+    <div class="tabs ptabs">${(S.guest ? ['posts','replies','media'] : ['posts','replies','media','likes']).map(tb => `<button class="${profTab===tb?'on':''}" data-ptab="${tb}">${t('tab_' + tb)}</button>`).join('')}</div>
     ${listOr(e, items => items.filter(it => S.posts[it.id] && !hidden(S.posts[it.id].author_id)).map(it => postHTML(S.posts[it.id], {rtBy:it.rtBy})).join('') ||
-      emptyHTML(mine ? (profTab==='likes' ? "You don't have any likes yet" : 'Nothing here yet') : `@${esc(u.handle)} hasn't ${profTab==='likes'?'liked':'posted'} anything yet`, mine ? 'When you do, it will show up here.' : 'When they do, it will show up here.'))}`}`;
+      emptyHTML(mine ? (profTab==='likes' ? t('no_likes_me') : t('nothing_yet')) : t(profTab==='likes' ? 'they_no_likes' : 'they_no_posts', {handle:'@'+esc(u.handle)}), mine ? t('when_you_do') : t('when_they_do')))}`}`;
 };
 
-function trendHTML(t, i){ return `<div class="trend" data-go="#/search/${encodeURIComponent(t.tag)}"><div class="s">${i+1} · Trending</div><div class="t">${esc(t.tag)}</div><div class="s">${fmtN(t.posts)} post${t.posts==1?'':'s'}</div></div>`; }
-const trendsBox = n => listOr(need('trends', loadTrends, 120e3), ts => ts.slice(0, n).map(trendHTML).join('') || `<div class="trend"><div class="s">No trends yet. Use a #hashtag in a post to start one.</div></div>`);
-const whoBox = (n, bio) => listOr(need('who', loadWho, 120e3), ids => ids.map(id => S.users[id]).filter(u => u && !isFollowing(u.id) && !hidden(u.id) && u.id !== S.me).slice(0, n).map(u => userCell(u, bio)).join('') || `<div class="trend"><div class="s">You're following everyone. Invite friends to oNet!</div></div>`);
+function trendHTML(tr, i){ return `<div class="trend" data-go="#/search/${encodeURIComponent(tr.tag)}"><div class="s">${t('trending', {i:i+1})}</div><div class="t">${esc(tr.tag)}</div><div class="s">${t('posts', {count:tr.posts, n:fmtN(tr.posts)})}</div></div>`; }
+const trendsBox = n => listOr(need('trends', loadTrends, 120e3), ts => ts.slice(0, n).map(trendHTML).join('') || `<div class="trend"><div class="s">${t('no_trends')}</div></div>`);
+const whoBox = (n, bio) => listOr(need('who', loadWho, 120e3), ids => ids.map(id => S.users[id]).filter(u => u && !isFollowing(u.id) && !hidden(u.id) && u.id !== S.me).slice(0, n).map(u => userCell(u, bio)).join('') || `<div class="trend"><div class="s">${t('following_everyone')}</div></div>`);
 
 V.explore = () => `
   <div class="hdr"><div class="hdr-row" style="gap:12px"><button class="back mob-only" data-drawer style="margin-left:0">${avatar(me(),32,false)}</button>
-  <div class="search" style="flex:1;margin:0;position:static;background:none"><label>${ic('search')}<input placeholder="Search oNet" data-searchbox enterkeyhint="search"></label></div></div></div>
-  <div class="box" style="border:0;border-radius:0"><h3>Trends for you</h3>${trendsBox(10)}</div>
-  <div class="box" style="border:0;border-radius:0;border-top:1px solid var(--border)"><h3>Who to follow</h3>${whoBox(8, true)}</div>`;
+  <div class="search" style="flex:1;margin:0;position:static;background:none"><label>${ic('search')}<input placeholder="${t('search_onet')}" data-searchbox enterkeyhint="search"></label></div></div></div>
+  <div class="box" style="border:0;border-radius:0"><h3>${t('trends_for_you')}</h3>${trendsBox(10)}</div>
+  <div class="box" style="border:0;border-radius:0;border-top:1px solid var(--border)"><h3>${t('who_to_follow')}</h3>${whoBox(8, true)}</div>`;
 
 V.search = qs => {
   qs = decodeURIComponent(qs || '');
@@ -412,22 +436,22 @@ V.search = qs => {
   return `<div class="hdr"><div class="hdr-row" style="gap:12px"><button class="back" data-back>${ic('back')}</button>
     <div class="search" style="flex:1;margin:0;position:static;background:none"><label>${ic('search')}<input value="${esc(qs)}" data-searchbox enterkeyhint="search"></label></div></div></div>
     ${listOr(e, r => { const people = r.people.map(id => S.users[id]).filter(u => u && !hidden(u.id)); const posts = r.posts.map(id => S.posts[id]).filter(p => p && !hidden(p.author_id));
-      return (people.length ? `<div style="border-bottom:1px solid var(--border)"><h3 style="font-size:20px;font-weight:800;margin:0;padding:12px 16px">People</h3>${people.slice(0,3).map(u=>userCell(u,true)).join('')}</div>`:'') +
-        (posts.map(p => postHTML(p)).join('') || (people.length ? '' : emptyHTML(`No results for "${esc(qs)}"`, 'Try searching for something else.'))); })}`;
+      return (people.length ? `<div style="border-bottom:1px solid var(--border)"><h3 style="font-size:20px;font-weight:800;margin:0;padding:12px 16px">${t('people')}</h3>${people.slice(0,3).map(u=>userCell(u,true)).join('')}</div>`:'') +
+        (posts.map(p => postHTML(p)).join('') || (people.length ? '' : emptyHTML(t('no_results', {q:esc(qs)}), t('try_else')))); })}`;
 };
 
 let notesMarkT;
 V.notifications = () => {
   const e = need('notes', loadNotes, 10e3);
   if (e.data && S.unreadNotes) { clearTimeout(notesMarkT); notesMarkT = setTimeout(markNotesRead, 2500); }
-  return headerHTML('Notifications', '', false) + listOr(e, notes => notes.map(n => {
+  return headerHTML(t('notifications'), '', false) + listOr(e, notes => notes.map(n => {
     const u = S.users[n.from]; if (!u || hidden(u.id)) return '';
     const p = n.post && S.posts[n.post];
     if (n.type === 'reply' || n.type === 'mention') return p ? `<div class="${n.read?'':'unread'}">${postHTML(p)}</div>` : '';
     const icn = {like:['heartF','like'], repost:['rt','rt'], follow:['userF','fol']}[n.type];
-    const what = {like:'liked your post', repost:'reposted your post', follow:'followed you'}[n.type];
+    const what = t({like:'liked_your_post', repost:'reposted_your_post', follow:'followed_you'}[n.type]);
     return `<div class="note${n.read?'':' unread'}" data-go="${p ? '#/post/'+p.id : '#/u/'+esc(u.handle)}"><div class="ni ${icn[1]}">${ic(icn[0])}</div><div style="flex:1;min-width:0">${avatar(u,32)}<div style="margin-top:8px"><b>${esc(u.name)}</b> ${what}</div>${p?`<div class="pv">${esc(p.text.slice(0,140))}</div>`:''}</div></div>`;
-  }).join('') || emptyHTML('Nothing to see here — yet', 'From likes to reposts and a whole lot more, this is where all the action happens.'));
+  }).join('') || emptyHTML(t('notes_empty_h'), t('notes_empty_p')));
 };
 async function markNotesRead(){
   S.unreadNotes = 0; updateBadges();
@@ -436,56 +460,60 @@ async function markNotesRead(){
 
 V.messages = () => {
   const e = need('convs', loadConvs, 10e3);
-  return `<div class="hdr"><div class="hdr-row" style="justify-content:space-between"><h1>Messages</h1><button class="back" data-newdm>${ic('newmsg')}</button></div></div>` +
+  return `<div class="hdr"><div class="hdr-row" style="justify-content:space-between"><h1>${t('messages')}</h1><button class="back" data-newdm>${ic('newmsg')}</button></div></div>` +
     listOr(e, convs => convs.filter(c => S.users[c.id] && !hidden(c.id)).map(c => { const u = S.users[c.id]; const last = c.last; const un = S.unreadDMs[c.id];
-      return `<div class="conv${un?' unread':''}" data-go="#/dm/${esc(u.handle)}">${avatar(u,48)}<div class="c"><div class="meta"><span class="nm">${esc(u.name)}</span>${vbadge(u)}<span class="hd">@${esc(u.handle)}</span><span class="dt">· ${ago(Date.parse(last.created_at))}</span></div><div class="last">${last.sender_id===S.me?'You: ':''}${esc(last.text)}</div></div></div>`; }).join('') ||
-      `<div class="empty"><h2>Welcome to your inbox!</h2><p>Drop a line, share posts and more with private conversations between you and others on oNet.</p><button class="btn btn-p" style="margin-top:28px;height:52px;padding:0 32px;font-size:17px" data-newdm>Write a message</button></div>`);
+      return `<div class="conv${un?' unread':''}" data-go="#/dm/${esc(u.handle)}">${avatar(u,48)}<div class="c"><div class="meta"><span class="nm">${esc(u.name)}</span>${vbadge(u)}<span class="hd">@${esc(u.handle)}</span><span class="dt">· ${ago(Date.parse(last.created_at))}</span></div><div class="last">${last.sender_id===S.me?t('you_prefix'):''}${esc(last.text)}</div></div></div>`; }).join('') ||
+      `<div class="empty"><h2>${t('inbox_h')}</h2><p>${t('inbox_p')}</p><button class="btn btn-p" style="margin-top:28px;height:52px;padding:0 32px;font-size:17px" data-newdm>${t('write_message')}</button></div>`);
 };
 
 V.dm = h => {
   const pe = need('profile:' + h.toLowerCase(), () => loadProfile(h), 60e3);
   const u = (pe.data && S.users[pe.data]) || userByHandle(h);
-  if (!u) return `<div class="chat">${headerHTML('Message')}${pe.loading ? SPIN : emptyHTML("This account doesn't exist", '')}</div>`;
+  if (!u) return `<div class="chat">${headerHTML(t('message'))}${pe.loading ? SPIN : emptyHTML(t('no_account_h'), '')}</div>`;
   const e = need('chat:' + u.id, () => loadChat(u.id), 60e3);
   const body = listOr(e, msgs => msgs.map((m, i) => { const mine = m.sender_id === S.me; const nx = msgs[i+1];
     const ts = Date.parse(m.created_at); const showT = !nx || nx.sender_id !== m.sender_id || Date.parse(nx.created_at) - ts > 5*MIN;
     return `<div class="bubble ${mine?'me':'them'}">${esc(m.text)}</div>${showT?`<div class="btime ${mine?'me':''}">${ago(ts)}</div>`:''}`; }).join(''));
   return `<div class="chat">${headerHTML(esc(u.name), '@'+esc(u.handle))}
-    <div class="msgs" id="msgs"><div class="chat-head" data-go="#/u/${esc(u.handle)}">${avatar(u,48,false)}<b style="margin-top:6px">${esc(u.name)}</b><span style="color:var(--muted)">@${esc(u.handle)}</span><span style="color:var(--muted);font-size:13px">Joined ${MON[new Date(u.created_at).getMonth()]} ${new Date(u.created_at).getFullYear()} · ${fmtN(u.followers_count)} Followers</span></div>${body}</div>
-    ${S.blocked.has(u.id) ? `<div class="inp" style="justify-content:center;color:var(--muted)">You blocked this account.</div>` :
-    `<form class="inp" data-dmform="${u.id}"><label><input placeholder="Start a new message" autocomplete="off" enterkeyhint="send" maxlength="2000"></label><button class="tbtn send">${ic('send')}</button></form>`}</div>`;
+    <div class="msgs" id="msgs"><div class="chat-head" data-go="#/u/${esc(u.handle)}">${avatar(u,48,false)}<b style="margin-top:6px">${esc(u.name)}</b><span style="color:var(--muted)">@${esc(u.handle)}</span><span style="color:var(--muted);font-size:13px">${t('joined', {date: monthYear(u.created_at)})} · ${t('followers', {count:u.followers_count, n:fmtN(u.followers_count)})}</span></div>${body}</div>
+    ${S.blocked.has(u.id) ? `<div class="inp" style="justify-content:center;color:var(--muted)">${t('you_blocked_acct')}</div>` :
+    `<form class="inp" data-dmform="${u.id}"><label><input placeholder="${t('start_message')}" autocomplete="off" enterkeyhint="send" maxlength="2000"></label><button class="tbtn send">${ic('send')}</button></form>`}</div>`;
 };
 
-V.bookmarks = () => headerHTML('Bookmarks', '@' + esc(me().handle)) +
+V.bookmarks = () => headerHTML(t('bookmarks'), '@' + esc(me().handle)) +
   listOr(need('bookmarks', loadBookmarks), ids => ids.filter(id => S.bookmarks.has(id)).map(id => S.posts[id]).filter(p => p && !hidden(p.author_id)).map(p => postHTML(p)).join('') ||
-    emptyHTML('Save posts for later', 'Bookmark posts to easily find them again in the future.'));
+    emptyHTML(t('bm_empty_h'), t('bm_empty_p')));
 
-V.settings = () => headerHTML('Settings') + `
-  <div class="box" style="border:0;border-radius:0"><h3>Display</h3>
-  ${['system','light','dark'].map(t => `<label class="ucell" style="cursor:pointer"><div class="c"><div class="n">${t==='system'?'Use device setting':t[0].toUpperCase()+t.slice(1)}</div></div><input type="radio" name="th" value="${t}" ${S.theme===t?'checked':''} data-theme style="width:20px;height:20px;accent-color:var(--accent)"></label>`).join('')}
-  <h3 style="border-top:1px solid var(--border)">Account</h3>
-  <div class="ucell" data-editprofile>${avatar(me(),40,false)}<div class="c"><div class="n">${esc(me().name)}</div><div class="h">@${esc(me().handle)} · Edit profile</div></div></div>
-  <div class="ucell" data-logout><div class="c"><div class="n">Log out</div><div class="h">${esc(S.email || '')}</div></div></div>
-  <h3 style="border-top:1px solid var(--border)">Blocked accounts</h3>
-  ${listOr(need('blocked', loadBlocked, 5e3), ids => ids.map(id => S.users[id]).filter(Boolean).map(u => userCell(u)).join('') || `<div class="trend"><div class="s">You haven't blocked anyone.</div></div>`)}
-  <div class="ucell" data-deleteacct style="color:#f4212e;border-top:1px solid var(--border)"><div class="c"><div class="n">Delete your account</div><div class="h">Permanently deletes your profile, posts, likes and messages</div></div></div>
-  <div class="foot" style="padding-top:20px">oNet 1.1</div></div>`;
+const radio = (name, val, on, attr) => `<input type="radio" name="${name}" value="${val}" ${on?'checked':''} ${attr} style="width:20px;height:20px;accent-color:var(--accent)">`;
+const displaySettings = () => `<h3>${t('display')}</h3>
+  ${['system','light','dark'].map(th => `<label class="ucell" style="cursor:pointer"><div class="c"><div class="n">${t('theme_' + th)}</div></div>${radio('th', th, S.theme===th, 'data-theme')}</label>`).join('')}
+  <h3 style="border-top:1px solid var(--border)">${t('language')}</h3>
+  ${LANGS.map(l => `<label class="ucell" style="cursor:pointer"><div class="c"><div class="n" lang="${I18N[l]._locale}">${I18N[l]._name}</div></div>${radio('lang', l, LANG===l, 'data-lang')}</label>`).join('')}`;
+V.settings = () => headerHTML(t('settings')) + `
+  <div class="box" style="border:0;border-radius:0">${displaySettings()}
+  <h3 style="border-top:1px solid var(--border)">${t('account')}</h3>
+  <div class="ucell" data-editprofile>${avatar(me(),40,false)}<div class="c"><div class="n">${esc(me().name)}</div><div class="h">@${esc(me().handle)} · ${t('edit_profile')}</div></div></div>
+  <div class="ucell" data-logout><div class="c"><div class="n">${t('log_out')}</div><div class="h">${esc(S.email || '')}</div></div></div>
+  <h3 style="border-top:1px solid var(--border)">${t('blocked_accounts')}</h3>
+  ${listOr(need('blocked', loadBlocked, 5e3), ids => ids.map(id => S.users[id]).filter(Boolean).map(u => userCell(u)).join('') || `<div class="trend"><div class="s">${t('no_blocked')}</div></div>`)}
+  <div class="ucell" data-deleteacct style="color:#f4212e;border-top:1px solid var(--border)"><div class="c"><div class="n">${t('delete_account')}</div><div class="h">${t('delete_account_sub')}</div></div></div>
+  <div class="foot" style="padding-top:20px">oNet 1.6</div></div>`;
 
 /* ---------- Guest mode ---------- */
 function guestBanner(){
-  return `<div class="guestbar"><div><b>You're browsing as a guest</b><div class="s">Sign up to post, like, follow and message.</div></div><button class="btn btn-p" data-signup>Sign up</button></div>`;
+  return `<div class="guestbar"><div><b>${t('guest_bar_h')}</b><div class="s">${t('guest_bar_p')}</div></div><button class="btn btn-p" data-signup>${t('sign_up')}</button></div>`;
 }
 function guestWall(title){
-  return headerHTML(title, '', false) + `<div class="empty"><h2>Join oNet to see this</h2><p>Guests can read posts and profiles. Create a free account to post, like, follow and send messages.</p>
-    <button class="btn btn-p" style="margin-top:24px;height:44px;padding:0 28px" data-signup>Create account</button>
-    <button class="btn btn-o" style="margin:12px 0 0 8px;height:44px;padding:0 28px" data-signin>Sign in</button></div>`;
+  return headerHTML(title, '', false) + `<div class="empty"><h2>${t('join_to_see')}</h2><p>${t('guest_wall_p')}</p>
+    <button class="btn btn-p" style="margin-top:24px;height:44px;padding:0 28px" data-signup>${t('create_account')}</button>
+    <button class="btn btn-o" style="margin:12px 0 0 8px;height:44px;padding:0 28px" data-signin>${t('sign_in')}</button></div>`;
 }
 function guestPrompt(){
   openModal(`<div class="mh"><button class="back" data-close>${ic('close')}</button><span></span></div>
     <div class="empty" style="text-align:center;padding-top:8px">${MARK.replace('class="mark"','class="mark" style="width:56px;height:56px;margin:0 auto 20px"')}
-    <h2>Join the conversation</h2><p>Guests can only read. Sign up to like, repost, reply, follow and message people on oNet.</p>
-    <button class="btn btn-p" style="width:100%;height:48px;margin-top:28px;font-size:16px" data-signup>Create account</button>
-    <button class="btn btn-o" style="width:100%;height:48px;margin-top:12px;font-size:16px" data-signin>Sign in</button></div>`);
+    <h2>${t('join_conversation')}</h2><p>${t('guest_prompt_p')}</p>
+    <button class="btn btn-p" style="width:100%;height:48px;margin-top:28px;font-size:16px" data-signup>${t('create_account')}</button>
+    <button class="btn btn-o" style="width:100%;height:48px;margin-top:12px;font-size:16px" data-signin>${t('sign_in')}</button></div>`);
 }
 function startGuest(){
   localStorage.setItem(GUEST_KEY, '1');
@@ -501,45 +529,34 @@ function leaveGuest(mode){
   S = freshState(); L = {}; authMode = mode; history.replaceState(null, '', location.pathname); render();
 }
 
-V.guestSettings = () => headerHTML('Settings') + `
-  <div class="box" style="border:0;border-radius:0"><h3>Display</h3>
-  ${['system','light','dark'].map(t => `<label class="ucell" style="cursor:pointer"><div class="c"><div class="n">${t==='system'?'Use device setting':t[0].toUpperCase()+t.slice(1)}</div></div><input type="radio" name="th" value="${t}" ${S.theme===t?'checked':''} data-theme style="width:20px;height:20px;accent-color:var(--accent)"></label>`).join('')}
-  <h3 style="border-top:1px solid var(--border)">Account</h3>
-  <div class="ucell" data-signup><div class="c"><div class="n">Create account</div><div class="h">You're browsing as a guest</div></div></div>
-  <div class="ucell" data-signin><div class="c"><div class="n">Sign in</div></div></div>
-  <div class="foot" style="padding-top:20px">oNet 1.2</div></div>`;
+V.guestSettings = () => headerHTML(t('settings')) + `
+  <div class="box" style="border:0;border-radius:0">${displaySettings()}
+  <h3 style="border-top:1px solid var(--border)">${t('account')}</h3>
+  <div class="ucell" data-signup><div class="c"><div class="n">${t('create_account')}</div><div class="h">${t('guest_bar_h')}</div></div></div>
+  <div class="ucell" data-signin><div class="c"><div class="n">${t('sign_in')}</div></div></div>
+  <div class="foot" style="padding-top:20px">oNet 1.6</div></div>`;
 
 /* ---------- Banned screen ---------- */
-const RULES = {
-  abuse:['Abuse and harassment','Do not threaten, target, or repeatedly harass people; hateful conduct aimed at protected groups is also restricted.'],
-  violence:['Violence and criminal activity','Content that threatens or glorifies violence, promotes terrorism, or facilitates serious criminal activity may violate the rules.'],
-  child_safety:['Child safety','Any sexual exploitation or abuse involving minors is prohibited and may be reported to law enforcement.'],
-  private_info:['Private information','Sharing someone’s sensitive personal information without permission, such as a home address, private phone number, or financial details, can violate the rules.'],
-  spam:['Platform manipulation and spam','Do not use fake accounts, coordinated engagement, mass-following, repetitive posts, scams, or automation intended to artificially inflate reach.'],
-  impersonation:['Impersonation and authenticity','Do not pretend to be another person, organization, or public institution in a deceptive way. Misleading identity or coordinated inauthentic behavior can trigger enforcement.'],
-  synthetic_media:['Synthetic or manipulated media','Deceptively edited or AI-generated media may be restricted, especially when it could cause serious harm or mislead people about real events.'],
-  copyright:['Copyright and trademarks','Posting material you do not own may lead to takedowns or account penalties, particularly after a valid rights-holder complaint.'],
-  sensitive:['Sensitive content','Adult content, graphic violence, and other sensitive material may require labeling or may be restricted in certain locations and contexts.'],
-  security:['Platform use and security','Attempts to evade enforcement, compromise accounts, abuse the API, or interfere with oNet’s systems are prohibited.'],
-};
+const RULE_KEYS = ['abuse','violence','child_safety','private_info','spam','impersonation','synthetic_media','copyright','sensitive','security'];
 const isBanned = u => !!(u && u.banned_at && (!u.banned_until || new Date(u.banned_until) > new Date()));
 function bannedScreen(u){
-  const fmt = d => new Date(d).toLocaleDateString(undefined, { day:'numeric', month:'long', year:'numeric' });
-  const [rt, rd] = RULES[u.ban_reason] || ['Breaking the oNet Rules', 'This account broke one or more of the oNet Rules below.'];
+  const fmt = d => new Date(d).toLocaleDateString(LOCALE, { day:'numeric', month:'long', year:'numeric' });
+  const known = RULE_KEYS.includes(u.ban_reason);
+  const rt = known ? t('rule_' + u.ban_reason) : t('ban_rule_generic'), rd = known ? t('rule_' + u.ban_reason + '_d') : t('ban_rule_generic_d');
   $('#app').innerHTML = `<div class="onb ban"><div class="ban-in">
     <div class="ban-logo">${WORDMARK}</div>
     <div class="ban-icon"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 2a8 8 0 0 1 6.32 12.9L7.1 5.68A7.96 7.96 0 0 1 12 4Zm0 16a8 8 0 0 1-6.32-12.9L16.9 18.32A7.96 7.96 0 0 1 12 20Z"/></svg></div>
-    <h1>Your account is suspended</h1>
-    <p class="ban-lead">After careful review, we determined that <b>@${esc(u.handle)}</b> broke the oNet Rules. ${u.banned_until ? `You can use oNet again on <b>${fmt(u.banned_until)}</b>.` : 'This suspension is permanent.'}</p>
+    <h1>${t('ban_h')}</h1>
+    <p class="ban-lead">${t('ban_lead', {handle:`<b>@${esc(u.handle)}</b>`})} ${u.banned_until ? t('ban_until', {date:`<b>${fmt(u.banned_until)}</b>`}) : t('ban_perm')}</p>
     <div class="ban-card">
-      <div class="ban-row"><span>Account</span><b>${esc(u.name)} · @${esc(u.handle)}</b></div>
-      <div class="ban-row"><span>Suspended on</span><b>${fmt(u.banned_at)}</b></div>
-      <div class="ban-row"><span>Duration</span><b>${u.banned_until ? 'Until ' + fmt(u.banned_until) : 'Permanent'}</b></div>
-      <div class="ban-row col"><span>Rule broken</span><b class="ban-rule">${esc(rt)}</b><p>${esc(rd)}</p></div>
+      <div class="ban-row"><span>${t('ban_account')}</span><b>${esc(u.name)} · @${esc(u.handle)}</b></div>
+      <div class="ban-row"><span>${t('ban_on')}</span><b>${fmt(u.banned_at)}</b></div>
+      <div class="ban-row"><span>${t('ban_duration')}</span><b>${u.banned_until ? t('ban_until_date', {date:fmt(u.banned_until)}) : t('ban_permanent')}</b></div>
+      <div class="ban-row col"><span>${t('ban_rule')}</span><b class="ban-rule">${esc(rt)}</b><p>${esc(rd)}</p></div>
     </div>
-    <p class="ban-note">While suspended you can't post, reply, like, repost, follow, bookmark or send messages.</p>
-    <details class="ban-rules"><summary>The oNet Rules</summary><ul>${Object.entries(RULES).map(([k,[t,d]]) => `<li class="${k===u.ban_reason?'hit':''}"><b>${t}</b> — ${d}</li>`).join('')}</ul></details>
-    <button class="btn btn-o" data-banout>Sign out</button>
+    <p class="ban-note">${t('ban_note')}</p>
+    <details class="ban-rules"><summary>${t('ban_rules')}</summary><ul>${RULE_KEYS.map(k => `<li class="${k===u.ban_reason?'hit':''}"><b>${t('rule_' + k)}</b> — ${t('rule_' + k + '_d')}</li>`).join('')}</ul></details>
+    <button class="btn btn-o" data-banout>${t('sign_out')}</button>
   </div></div>`;
 }
 
@@ -548,20 +565,20 @@ let authMode = 'signup';
 function authScreen(msg){
   const su = authMode === 'signup';
   $('#app').innerHTML = `<div class="onb"><div class="onb-in"><div class="onb-mark">${WORDMARK}</div><div class="onb-form">
-    <h1>Happening now</h1><h2>${su ? 'Join oNet today.' : 'Sign in to oNet'}</h2>
+    <h1>${t('happening_now')}</h1><h2>${su ? t('join_today') : t('sign_in_to')}</h2>
     ${msg ? `<div class="box" style="padding:12px 16px;margin-bottom:12px;border-color:var(--accent);background:var(--accent-soft)">${msg}</div>` : ''}
     <form id="authf">
-      ${su ? `<label class="field"><span>Name</span><input name="name" maxlength="50" required autocomplete="name"></label>
-      <label class="field"><span>Username</span><input name="handle" maxlength="15" required pattern="[A-Za-z0-9_]{3,15}" autocapitalize="off" autocorrect="off" placeholder="3–15 letters, numbers or _"></label>` : ''}
-      <label class="field"><span>Email</span><input name="email" type="email" required autocomplete="email" autocapitalize="off"></label>
-      <label class="field"><span>Password</span><input name="password" type="password" required minlength="6" autocomplete="${su?'new-password':'current-password'}"></label>
-      <button class="btn btn-p" id="authbtn">${su ? 'Create account' : 'Sign in'}</button></form>
-    ${su ? '' : `<button class="btn btn-o" style="margin-top:12px" data-forgot>Forgot password?</button>`}
-    <div class="orline"><span>or</span></div>
-    <button class="btn btn-o" data-guest>Continue as guest</button>
-    <div class="fine" style="margin-top:6px">Look around without an account. Guests can read posts but can't like, post or follow.</div>
-    <div class="fine" style="font-size:15px;margin-top:24px">${su ? 'Already have an account?' : "Don't have an account?"} <a href="#" data-authmode>${su ? 'Sign in' : 'Sign up'}</a></div>
-    ${su ? '<div class="fine">By signing up, you agree to be excellent to each other. No hate, harassment or spam.</div>' : ''}</div></div></div>`;
+      ${su ? `<label class="field"><span>${t('name')}</span><input name="name" maxlength="50" required autocomplete="name"></label>
+      <label class="field"><span>${t('username')}</span><input name="handle" maxlength="15" required pattern="[A-Za-z0-9_]{3,15}" autocapitalize="off" autocorrect="off" placeholder="${t('username_ph')}"></label>` : ''}
+      <label class="field"><span>${t('email')}</span><input name="email" type="email" required autocomplete="email" autocapitalize="off"></label>
+      <label class="field"><span>${t('password')}</span><input name="password" type="password" required minlength="6" autocomplete="${su?'new-password':'current-password'}"></label>
+      <button class="btn btn-p" id="authbtn">${su ? t('create_account') : t('sign_in')}</button></form>
+    ${su ? '' : `<button class="btn btn-o" style="margin-top:12px" data-forgot>${t('forgot_pw')}</button>`}
+    <div class="orline"><span>${t('or')}</span></div>
+    <button class="btn btn-o" data-guest>${t('continue_guest')}</button>
+    <div class="fine" style="margin-top:6px">${t('guest_fine')}</div>
+    <div class="fine" style="font-size:15px;margin-top:24px">${su ? t('have_account') : t('no_account')} <a href="#" data-authmode>${su ? t('sign_in') : t('sign_up')}</a></div>
+    ${su ? `<div class="fine">${t('signup_fine')}</div>` : ''}</div></div></div>`;
   const f = $('#authf');
   if (su) {
     f.name.addEventListener('input', () => { if (!f.handle.dataset.touched) f.handle.value = f.name.value.replace(/[^A-Za-z0-9_]/g,'').slice(0,15).toLowerCase(); });
@@ -573,9 +590,9 @@ function authScreen(msg){
       const email = f.email.value.trim(), password = f.password.value;
       if (su) {
         const handle = f.handle.value.trim(), name = f.name.value.trim();
-        if (!(await q(sb.rpc('handle_available', {h:handle})))) throw new Error(`@${handle} is taken or not allowed. Try another username.`);
+        if (!(await q(sb.rpc('handle_available', {h:handle})))) throw new Error(t('handle_taken', {handle:'@'+handle}));
         const data = await q(sb.auth.signUp({ email, password, options: { data: { handle, name } } }));
-        if (!data.session) { authMode = 'signin'; return authScreen(`Almost done! We sent a confirmation link to <b>${esc(email)}</b>. Open it, then sign in here.`); }
+        if (!data.session) { authMode = 'signin'; return authScreen(t('confirm_sent', {email:`<b>${esc(email)}</b>`})); }
       } else {
         await q(sb.auth.signInWithPassword({ email, password }));
       }
@@ -589,15 +606,15 @@ function guestShell(route, content){
   const on = h => route === h || (h === 'explore' && route === 'search');
   return `<div class="shell">
     <header class="side"><a class="logo-btn" href="#/home" data-top>${MARK}</a>
-      <nav class="nav">${[['home','Home','home','homeF'],['explore','Explore','search','search'],['settings','Settings','gear','gear']].map(([h,l,i,iF]) => `<a href="#/${h}" class="${on(h)?'on':''}"><span class="icw">${ic(on(h)?iF:i)}</span><span>${l}</span></a>`).join('')}</nav>
-      <button class="post-btn" data-signup>Sign up</button>
-      <div class="me-chip" data-signin>${avatar(GUEST,40,false)}<div class="c" style="flex:1;min-width:0"><div style="font-weight:700">Guest</div><div style="color:var(--muted)">Sign in</div></div></div>
+      <nav class="nav">${[['home',t('home'),'home','homeF'],['explore',t('explore'),'search','search'],['settings',t('settings'),'gear','gear']].map(([h,l,i,iF]) => `<a href="#/${h}" class="${on(h)?'on':''}"><span class="icw">${ic(on(h)?iF:i)}</span><span>${l}</span></a>`).join('')}</nav>
+      <button class="post-btn" data-signup>${t('sign_up')}</button>
+      <div class="me-chip" data-signin>${avatar(GUEST,40,false)}<div class="c" style="flex:1;min-width:0"><div style="font-weight:700">${t('guest')}</div><div style="color:var(--muted)">${t('sign_in')}</div></div></div>
     </header>
     <main class="main" id="main">${content}</main>
-    <aside class="aside">${route!=='explore'&&route!=='search'?`<div class="search"><label>${ic('search')}<input placeholder="Search" data-searchbox></label></div>`:'<div></div>'}
-      <div class="box" style="padding:16px"><h3 style="padding:0 0 8px">New to oNet?</h3><div style="color:var(--muted);font-size:13px;margin-bottom:16px">Sign up now to join the conversation.</div>
-        <button class="btn btn-p" style="width:100%;height:40px" data-signup>Create account</button><button class="btn btn-o" style="width:100%;height:40px;margin-top:10px" data-signin>Sign in</button></div>
-      <div class="box"><h3>What's happening</h3>${trendsBox(5)}<a class="showmore" href="#/explore">Show more</a></div>
+    <aside class="aside">${route!=='explore'&&route!=='search'?`<div class="search"><label>${ic('search')}<input placeholder="${t('search')}" data-searchbox></label></div>`:'<div></div>'}
+      <div class="box" style="padding:16px"><h3 style="padding:0 0 8px">${t('new_to_onet')}</h3><div style="color:var(--muted);font-size:13px;margin-bottom:16px">${t('new_to_onet_p')}</div>
+        <button class="btn btn-p" style="width:100%;height:40px" data-signup>${t('create_account')}</button><button class="btn btn-o" style="width:100%;height:40px;margin-top:10px" data-signin>${t('sign_in')}</button></div>
+      <div class="box"><h3>${t('whats_happening')}</h3>${trendsBox(5)}<a class="showmore" href="#/explore">${t('show_more')}</a></div>
       <div class="foot">© 2026 oNet</div></aside>
   </div>
   <nav class="tabbar">${[['#/home','home','homeF','home'],['#/explore','search','search','explore'],['#/settings','gear','gear','settings']].map(([h,i,iF,r]) => `<a href="${h}">${ic(on(r)?iF:i)}</a>`).join('')}<a href="#" data-signin>${ic('user')}</a></nav>`;
@@ -605,7 +622,7 @@ function guestShell(route, content){
 function shell(route, content){
   if (S.guest) return guestShell(route, content);
   const u = me(); const nN = S.unreadNotes, nD = unreadDMCount();
-  const nav = [['#/home','Home','home','homeF'],['#/explore','Explore','search','search'],['#/notifications','Notifications','bell','bellF',nN],['#/messages','Messages','mail','mailF',nD],['#/bookmarks','Bookmarks','bookmark','bookmarkF'],['#/u/'+u.handle,'Profile','user','userF'],['#/settings','Settings','gear','gear']];
+  const nav = [['#/home',t('home'),'home','homeF'],['#/explore',t('explore'),'search','search'],['#/notifications',t('notifications'),'bell','bellF',nN],['#/messages',t('messages'),'mail','mailF',nD],['#/bookmarks',t('bookmarks'),'bookmark','bookmarkF'],['#/u/'+u.handle,t('profile'),'user','userF'],['#/settings',t('settings'),'gear','gear']];
   const active = h => route === h.slice(2).split('/')[0] || (h==='#/explore' && route==='search');
   const isOn = h => h.startsWith('#/u/') ? decodeURIComponent(location.hash).toLowerCase() === h.toLowerCase() : active(h);
   const badge = b => b ? `<span class="badge-n">${b > 99 ? '99+' : b}</span>` : '';
@@ -613,16 +630,16 @@ function shell(route, content){
   return `<div class="shell">
     <header class="side"><a class="logo-btn" href="#/home" data-top>${MARK}</a>
       <nav class="nav">${nav.map(([h,l,i,iF,b]) => `<a href="${esc(h)}" class="${isOn(h)?'on':''}"><span class="icw">${ic(isOn(h)?iF:i)}${badge(b)}</span><span>${l}</span></a>`).join('')}</nav>
-      <button class="post-btn" data-compose>Post</button>
+      <button class="post-btn" data-compose>${t('post')}</button>
       <div class="me-chip" data-go="#/u/${esc(u.handle)}">${avatar(u,40,false)}<div class="c" style="flex:1;min-width:0"><div style="font-weight:700">${esc(u.name)}</div><div style="color:var(--muted)">@${esc(u.handle)}</div></div><span class="dots">${ic('more')}</span></div>
     </header>
     <main class="main${chat?' nochrome':''}" id="main">${content}</main>
-    <aside class="aside">${route!=='explore'&&route!=='search'?`<div class="search"><label>${ic('search')}<input placeholder="Search" data-searchbox></label></div>`:'<div></div>'}
-      <div class="box"><h3>What's happening</h3>${trendsBox(5)}<a class="showmore" href="#/explore">Show more</a></div>
-      <div class="box"><h3>Who to follow</h3>${whoBox(3)}<a class="showmore" href="#/explore">Show more</a></div>
-      <div class="foot">Be kind · Report abuse from any post's ••• menu · © 2026 oNet</div></aside>
+    <aside class="aside">${route!=='explore'&&route!=='search'?`<div class="search"><label>${ic('search')}<input placeholder="${t('search')}" data-searchbox></label></div>`:'<div></div>'}
+      <div class="box"><h3>${t('whats_happening')}</h3>${trendsBox(5)}<a class="showmore" href="#/explore">${t('show_more')}</a></div>
+      <div class="box"><h3>${t('who_to_follow')}</h3>${whoBox(3)}<a class="showmore" href="#/explore">${t('show_more')}</a></div>
+      <div class="foot">${t('foot_user')} · © 2026 oNet</div></aside>
   </div>
-  ${chat ? '' : `<button class="fab" data-compose aria-label="Post">${ic('feather')}</button>
+  ${chat ? '' : `<button class="fab" data-compose aria-label="${t('post')}">${ic('feather')}</button>
   <nav class="tabbar">${[['#/home','home','homeF'],['#/explore','search','search'],['#/notifications','bell','bellF',nN],['#/messages','mail','mailF',nD]].map(([h,i,iF,b]) => `<a href="${h}">${ic(active(h)?iF:i)}${badge(b)}</a>`).join('')}</nav>`}`;
 }
 
@@ -634,9 +651,9 @@ function render(keepScroll){
   if (!S.me && !S.guest) return authScreen();
   if (!me()) { $('#app').innerHTML = SPIN; return; }
   const [r, a] = (location.hash.replace(/^#\/?/, '') || 'home').split('/');
-  const wall = t => () => guestWall(t);
+  const wall = k => () => guestWall(t(k));
   const views = S.guest ? {home:V.home, post:()=>V.post(a), u:()=>V.user(decodeURIComponent(a||'')), explore:V.explore, search:()=>V.search(a), settings:V.guestSettings,
-      notifications:wall('Notifications'), messages:wall('Messages'), dm:wall('Messages'), bookmarks:wall('Bookmarks')} : {home:V.home, post:()=>V.post(a), u:()=>V.user(decodeURIComponent(a||'')), explore:V.explore, search:()=>V.search(a), notifications:V.notifications, messages:V.messages, dm:()=>V.dm(decodeURIComponent(a||'')), bookmarks:V.bookmarks, settings:V.settings};
+      notifications:wall('notifications'), messages:wall('messages'), dm:wall('messages'), bookmarks:wall('bookmarks')} : {home:V.home, post:()=>V.post(a), u:()=>V.user(decodeURIComponent(a||'')), explore:V.explore, search:()=>V.search(a), notifications:V.notifications, messages:V.messages, dm:()=>V.dm(decodeURIComponent(a||'')), bookmarks:V.bookmarks, settings:V.settings};
   // remember focus so background refreshes don't interrupt typing
   const ae = document.activeElement; let focus = null;
   if (ae && /TEXTAREA|INPUT/.test(ae.tagName)) {
@@ -681,7 +698,7 @@ function bindComposers(root=document){
       const len = [...ta.value].length;
       $('.ring-slot', c).innerHTML = len ? ringSVG(len) : '';
       btn.disabled = d.busy || (!ta.value.trim() && !d.img) || len > 280;
-      btn.textContent = d.busy ? 'Posting…' : (c.dataset.replyto ? 'Reply' : 'Post');
+      btn.textContent = d.busy ? t('posting') : (c.dataset.replyto ? t('reply') : t('post'));
       $('.att-slot', c).innerHTML = d.img ? `<div class="att"><img src="${d.img}"><button data-rmimg>${ic('close')}</button></div>` : '';
     };
     ta.addEventListener('input', upd); upd();
@@ -703,7 +720,7 @@ function bindComposers(root=document){
   });
 }
 function shrinkImage(file, max = 1280){
-  return new Promise((res, rej) => { const r = new FileReader(); r.onerror = rej; r.onload = () => { const img = new Image(); img.onerror = () => { toast("That image couldn't be opened"); rej(); }; img.onload = () => {
+  return new Promise((res, rej) => { const r = new FileReader(); r.onerror = rej; r.onload = () => { const img = new Image(); img.onerror = () => { toast(t('image_fail')); rej(); }; img.onload = () => {
     const s = Math.min(1, max / Math.max(img.width, img.height)); const cv = document.createElement('canvas');
     cv.width = Math.round(img.width*s); cv.height = Math.round(img.height*s); cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); res(cv.toDataURL('image/jpeg', .85)); }; img.src = r.result; }; r.readAsDataURL(file); });
 }
@@ -728,7 +745,7 @@ async function createPost(text, img, replyTo){
     for (const t of ['foryou','following']) { const f = L['feed:' + t]; if (f && f.data) f.data.unshift({id:row.id, ts:row.ts || Date.parse(row.created_at)}); }
     invalidate('user:' + S.me); if (/#\w/.test(text)) invalidate('trends');
   }
-  toast(replyTo ? 'Your reply was sent' : 'Your post was sent');
+  toast(replyTo ? t('reply_sent') : t('post_sent'));
 }
 function setNum(btn, v){ const n = $('.n', btn); if (n) n.textContent = v ? fmtN(v) : ''; }
 async function onLike(id, btn){
@@ -743,7 +760,7 @@ async function onRepost(id, btn){
   const p = S.posts[id]; const on = !S.reposted.has(id);
   on ? S.reposted.add(id) : S.reposted.delete(id); p.repost_count += on ? 1 : -1; haptic();
   btn.classList.toggle('on', on); $('.bub', btn).classList.add('pop'); setNum(btn, p.repost_count);
-  toast(on ? 'Reposted' : 'Repost removed');
+  toast(on ? t('reposted') : t('repost_removed'));
   const { error } = on ? await sb.from('reposts').insert({user_id:S.me, post_id:id}) : await sb.from('reposts').delete().eq('user_id', S.me).eq('post_id', id);
   if (error && error.code !== '23505') { on ? S.reposted.delete(id) : S.reposted.add(id); p.repost_count += on ? -1 : 1; toast(errMsg(error)); refresh(); }
   invalidate('feed:', 'user:' + S.me + ':posts');
@@ -751,51 +768,51 @@ async function onRepost(id, btn){
 async function onBookmark(id, btn){
   const on = !S.bookmarks.has(id); on ? S.bookmarks.add(id) : S.bookmarks.delete(id); haptic();
   btn.classList.toggle('on', on); $('.bub', btn).innerHTML = ic(on?'bookmarkF':'bookmark');
-  toast(on ? 'Added to your Bookmarks' : 'Removed from your Bookmarks');
+  toast(on ? t('bm_added') : t('bm_removed'));
   const { error } = on ? await sb.from('bookmarks').insert({user_id:S.me, post_id:id}) : await sb.from('bookmarks').delete().eq('user_id', S.me).eq('post_id', id);
   if (error && error.code !== '23505') { on ? S.bookmarks.delete(id) : S.bookmarks.add(id); toast(errMsg(error)); refresh(); }
   invalidate('bookmarks');
 }
 async function onShare(id){
-  const p = S.posts[id]; const u = S.users[p.author_id]; const text = `${u.name} (@${u.handle}) on oNet: "${p.text}"`;
+  const p = S.posts[id]; const u = S.users[p.author_id]; const text = t('share_text', {name:u.name, handle:'@'+u.handle, q:p.text});
   try { if (window.Capacitor?.Plugins?.Share) { await window.Capacitor.Plugins.Share.share({title:'oNet', text}); return; } } catch(e){ return; }
   if (navigator.share) { try { await navigator.share({title:'oNet', text}); } catch(e){} return; }
-  try { await navigator.clipboard.writeText(text); toast('Copied to clipboard'); } catch(e){ toast('Sharing not available'); }
+  try { await navigator.clipboard.writeText(text); toast(t('copied')); } catch(e){ toast(t('share_na')); }
 }
 async function onFollow(uid){
   const u = S.users[uid]; const on = !isFollowing(uid);
   on ? S.following.add(uid) : S.following.delete(uid); haptic();
   u.followers_count += on ? 1 : -1; me().following_count += on ? 1 : -1;
-  toast(on ? `You followed @${u.handle}` : `You unfollowed @${u.handle}`); refresh();
+  toast(t(on ? 'you_followed' : 'you_unfollowed', {handle:'@'+u.handle})); refresh();
   const { error } = on ? await sb.from('follows').insert({follower_id:S.me, followee_id:uid}) : await sb.from('follows').delete().eq('follower_id', S.me).eq('followee_id', uid);
   if (error && error.code !== '23505') { on ? S.following.delete(uid) : S.following.add(uid); u.followers_count += on ? -1 : 1; me().following_count += on ? -1 : 1; toast(errMsg(error)); refresh(); }
   invalidate('feed:following');
 }
 async function onBlock(uid, block){
   const u = S.users[uid];
-  if (block && !confirm(`Block @${u.handle}? They won't be able to message you, and you won't see their posts.`)) return;
+  if (block && !confirm(t('block_confirm', {handle:'@'+u.handle}))) return;
   const { error } = block ? await sb.from('blocks').insert({blocker_id:S.me, blocked_id:uid}) : await sb.from('blocks').delete().eq('blocker_id', S.me).eq('blocked_id', uid);
   if (error && error.code !== '23505') return toast(errMsg(error));
   if (block) { S.blocked.add(uid); if (S.following.delete(uid)) { me().following_count--; u.followers_count--; } } else S.blocked.delete(uid);
-  toast(block ? `@${u.handle} has been blocked` : `@${u.handle} has been unblocked`);
+  toast(t(block ? 'blocked_toast' : 'unblocked_toast', {handle:'@'+u.handle}));
   invalidate('feed:', 'blocked'); refresh();
 }
 async function onReport(postId, uid){
-  const reason = prompt('Why are you reporting this? (spam, harassment, hate, violence, other)');
+  const reason = prompt(t('report_prompt'));
   if (reason === null) return;
   const { error } = await sb.from('reports').insert({ post_id: postId || null, profile_id: uid || null, reason: (reason.trim() || 'unspecified').slice(0, 500) });
   if (error) return toast(errMsg(error));
-  toast('Thanks — our team will review this report');
-  if (uid && !S.blocked.has(uid) && confirm(`Also block @${S.users[uid]?.handle}?`)) onBlock(uid, true);
+  toast(t('report_thanks'));
+  if (uid && !S.blocked.has(uid) && confirm(t('also_block', {handle:'@'+S.users[uid]?.handle}))) onBlock(uid, true);
 }
 async function deletePost(id){
-  if (!confirm("Delete post? This can't be undone.")) return;
+  if (!confirm(t('delete_confirm'))) return;
   const p = S.posts[id];
   const { error } = await sb.from('posts').delete().eq('id', id);
   if (error) return toast(errMsg(error));
   delete S.posts[id]; me().posts_count = Math.max(0, me().posts_count - 1);
   if (p?.reply_to && S.posts[p.reply_to]) S.posts[p.reply_to].reply_count--;
-  toast('Your post was deleted'); invalidate('');
+  toast(t('post_deleted')); invalidate('');
   if (location.hash === '#/post/' + id) history.back(); else refresh();
 }
 
@@ -806,7 +823,7 @@ async function sendDM(to, text){
   if (e && e.data) e.data.push(tmp); refresh(); haptic();
   const { data, error } = await sb.from('messages').insert({ recipient_id:to, text }).select().single();
   if (e && e.data) { const i = e.data.indexOf(tmp); if (i >= 0) { if (error) e.data.splice(i, 1); else if (e.data.some(m => m.id === data.id)) e.data.splice(i, 1); else e.data[i] = data; } }
-  if (error) { toast(error.code === '42501' ? "You can't message this account." : errMsg(error)); }
+  if (error) { toast(error.code === '42501' ? t('cant_message') : errMsg(error)); }
   invalidate('convs'); refresh();
 }
 
@@ -816,37 +833,37 @@ function closeModal(){ $('#modal')?.remove(); document.body.style.overflow=''; i
 function composeModal(replyTo){
   const p = replyTo && S.posts[replyTo];
   openModal(`<div class="mh"><button class="back" data-close>${ic('close')}</button><span></span></div>
-    ${p ? `<div style="padding:0 16px">${postHTML(p,{parent:true, noacts:true}).replace('data-post=', 'data-x=')}</div><div style="padding:0 16px 0 72px;color:var(--muted)">Replying to <a>@${esc(S.users[p.author_id].handle)}</a></div>` : ''}
-    ${composerHTML(p ? 'mreply-'+replyTo : 'modal', p ? 'Post your reply' : "What's happening?!", replyTo)}`);
+    ${p ? `<div style="padding:0 16px">${postHTML(p,{parent:true, noacts:true}).replace('data-post=', 'data-x=')}</div><div style="padding:0 16px 0 72px;color:var(--muted)">${t('replying_to', {handle:`<a>@${esc(S.users[p.author_id].handle)}</a>`})}</div>` : ''}
+    ${composerHTML(p ? 'mreply-'+replyTo : 'modal', p ? t('post_your_reply') : t('whats_happening_q'), replyTo)}`);
 }
 function editProfile(){
   const u = me();
-  openModal(`<div class="mh"><div style="display:flex;align-items:center;gap:24px"><button class="back" data-close>${ic('close')}</button><b style="font-size:20px">Edit profile</b></div><button class="btn btn-d" data-saveprofile>Save</button></div>
+  openModal(`<div class="mh"><div style="display:flex;align-items:center;gap:24px"><button class="back" data-close>${ic('close')}</button><b style="font-size:20px">${t('edit_profile')}</b></div><button class="btn btn-d" data-saveprofile>${t('save')}</button></div>
     <label style="display:block;cursor:pointer"><div class="banner" id="ebanner" style="${u.banner_url?`background-image:url('${esc(u.banner_url)}')`:`background:linear-gradient(135deg,${esc(u.color)},#0e0f12)`}"></div><input type="file" accept="image/*" hidden data-bannerfile></label>
     <div class="pf" style="padding-bottom:0"><label class="avwrap" style="cursor:pointer;display:inline-flex" id="eav">${avatar(u,134,false)}<input type="file" accept="image/*" hidden data-avfile></label></div>
-    <div style="padding:0 16px;color:var(--muted);font-size:13px">Tap the banner or photo to change it</div>
-    <label class="field"><span>Name</span><input id="e-name" value="${esc(u.name)}" maxlength="50"></label>
-    <label class="field"><span>Bio</span><textarea id="e-bio" rows="3" maxlength="160">${esc(u.bio)}</textarea></label>
-    <label class="field"><span>Location</span><input id="e-loc" value="${esc(u.location)}" maxlength="30"></label>
-    <label class="field"><span>Website</span><input id="e-web" value="${esc(u.website)}" maxlength="100"></label><div style="height:16px"></div>`);
+    <div style="padding:0 16px;color:var(--muted);font-size:13px">${t('tap_change')}</div>
+    <label class="field"><span>${t('name')}</span><input id="e-name" value="${esc(u.name)}" maxlength="50"></label>
+    <label class="field"><span>${t('bio')}</span><textarea id="e-bio" rows="3" maxlength="160">${esc(u.bio)}</textarea></label>
+    <label class="field"><span>${t('location')}</span><input id="e-loc" value="${esc(u.location)}" maxlength="30"></label>
+    <label class="field"><span>${t('website')}</span><input id="e-web" value="${esc(u.website)}" maxlength="100"></label><div style="height:16px"></div>`);
   const tmp = {};
   $('[data-avfile]').onchange = e => e.target.files[0] && shrinkImage(e.target.files[0], 400).then(s => { tmp.avatar = s; const a = $('#eav .av'); a.style.backgroundImage = `url(${s})`; a.textContent = ''; });
   $('[data-bannerfile]').onchange = e => e.target.files[0] && shrinkImage(e.target.files[0], 1500).then(s => { tmp.banner = s; $('#ebanner').style.background = `center/cover url(${s})`; });
   $('[data-saveprofile]').onclick = async ev => {
-    const b = ev.currentTarget; b.disabled = true; b.textContent = 'Saving…';
+    const b = ev.currentTarget; b.disabled = true; b.textContent = t('saving');
     try {
       const upd = { name: $('#e-name').value.trim() || u.name, bio: $('#e-bio').value.trim(), location: $('#e-loc').value.trim(), website: $('#e-web').value.trim() };
       if (tmp.avatar) upd.avatar_url = await uploadImage(tmp.avatar, 'avatar');
       if (tmp.banner) upd.banner_url = await uploadImage(tmp.banner, 'banner');
       addUser(await q(sb.from('profiles').update(upd).eq('id', S.me).select().single()));
-      closeModal(); toast('Profile saved');
-    } catch (err) { b.disabled = false; b.textContent = 'Save'; toast(errMsg(err)); }
+      closeModal(); toast(t('profile_saved'));
+    } catch (err) { b.disabled = false; b.textContent = t('save'); toast(errMsg(err)); }
   };
 }
 function newDM(){
-  openModal(`<div class="mh"><div style="display:flex;align-items:center;gap:24px"><button class="back" data-close>${ic('close')}</button><b style="font-size:20px">New message</b></div></div>
-    <div class="search" style="padding:0 16px 8px;position:static"><label>${ic('search')}<input id="dmq" placeholder="Search people"></label></div><div id="dmlist"></div>`);
-  let t;
+  openModal(`<div class="mh"><div style="display:flex;align-items:center;gap:24px"><button class="back" data-close>${ic('close')}</button><b style="font-size:20px">${t('new_message')}</b></div></div>
+    <div class="search" style="padding:0 16px 8px;position:static"><label>${ic('search')}<input id="dmq" placeholder="${t('search_people')}"></label></div><div id="dmlist"></div>`);
+  let dmT;
   const draw = async () => {
     const s = cleanQ($('#dmq').value);
     let rows;
@@ -855,9 +872,9 @@ function newDM(){
     rows.forEach(addUser);
     if (!$('#dmlist')) return;
     $('#dmlist').innerHTML = rows.filter(u => u.id !== S.me && !hidden(u.id)).map(u => `<div class="ucell" data-dmto="${esc(u.handle)}">${avatar(u,40,false)}<div class="c"><div class="n">${esc(u.name)}${vbadge(u)}</div><div class="h">@${esc(u.handle)}</div></div></div>`).join('') ||
-      `<div class="trend"><div class="s">${s ? 'No people found' : 'Search for someone to message'}</div></div>`;
+      `<div class="trend"><div class="s">${s ? t('no_people') : t('search_someone')}</div></div>`;
   };
-  $('#dmq').oninput = () => { clearTimeout(t); t = setTimeout(draw, 250); }; draw(); setTimeout(() => $('#dmq').focus(), 50);
+  $('#dmq').oninput = () => { clearTimeout(dmT); dmT = setTimeout(draw, 250); }; draw(); setTimeout(() => $('#dmq').focus(), 50);
 }
 function showMenu(anchor, items, onPick){
   $('.menu')?.remove();
@@ -870,41 +887,41 @@ function showMenu(anchor, items, onPick){
 function closeMenu(){ $('.menu')?.remove(); if (refresh.later) { refresh.later = false; refresh(); } }
 function postMenu(id, anchor){
   const p = S.posts[id]; const u = S.users[p.author_id];
-  const items = p.author_id === S.me ? [['trash','Delete','del','danger']] :
-    [['person', `${isFollowing(u.id)?'Unfollow':'Follow'} @${u.handle}`, 'fol'], ['mail', `Message @${u.handle}`, 'msg'], ['close', `Block @${u.handle}`, 'block', 'danger'], ['bell', 'Report post', 'report', 'danger']];
-  items.push(['link','Copy text','copy']);
+  const items = p.author_id === S.me ? [['trash',t('delete'),'del','danger']] :
+    [['person', t(isFollowing(u.id)?'unfollow_h':'follow_h', {handle:'@'+u.handle}), 'fol'], ['mail', t('message_h', {handle:'@'+u.handle}), 'msg'], ['close', t('block_h', {handle:'@'+u.handle}), 'block', 'danger'], ['bell', t('report_post'), 'report', 'danger']];
+  items.push(['link',t('copy_text'),'copy']);
   showMenu(anchor, items, a => {
     if (a === 'del') deletePost(id);
     if (a === 'fol') onFollow(u.id);
     if (a === 'msg') location.hash = '#/dm/' + u.handle;
     if (a === 'block') onBlock(u.id, true);
     if (a === 'report') onReport(id, u.id);
-    if (a === 'copy') navigator.clipboard?.writeText(p.text).then(() => toast('Copied to clipboard'));
+    if (a === 'copy') navigator.clipboard?.writeText(p.text).then(() => toast(t('copied')));
   });
 }
 function userMenu(uid, anchor){
   const u = S.users[uid]; const b = S.blocked.has(uid);
-  showMenu(anchor, [[b ? 'person' : 'close', `${b ? 'Unblock' : 'Block'} @${u.handle}`, 'block', b ? '' : 'danger'], ['bell', `Report @${u.handle}`, 'report', 'danger'], ['link', 'Copy username', 'copy']], a => {
+  showMenu(anchor, [[b ? 'person' : 'close', t(b ? 'unblock_h' : 'block_h', {handle:'@'+u.handle}), 'block', b ? '' : 'danger'], ['bell', t('report_h', {handle:'@'+u.handle}), 'report', 'danger'], ['link', t('copy_username'), 'copy']], a => {
     if (a === 'block') onBlock(uid, !b);
     if (a === 'report') onReport(null, uid);
-    if (a === 'copy') navigator.clipboard?.writeText('@' + u.handle).then(() => toast('Copied to clipboard'));
+    if (a === 'copy') navigator.clipboard?.writeText('@' + u.handle).then(() => toast(t('copied')));
   });
 }
 function drawer(){
   const u = me();
   if (S.guest) {
-    document.body.insertAdjacentHTML('beforeend', `<div class="drawer-bg" id="dbg"></div><div class="drawer" id="drw">${avatar(GUEST,40,false)}<div class="nm">Guest</div><div style="color:var(--muted);margin-bottom:20px">Browsing without an account</div>
-      <a href="#" data-signup>${ic('person')}Create account</a><a href="#" data-signin>${ic('user')}Sign in</a><a href="#/settings">${ic('gear')}Settings</a>
-      <a href="#" data-darktoggle>${ic('moon')}${document.documentElement.classList.contains('dark')?'Light mode':'Dark mode'}</a></div>`);
+    document.body.insertAdjacentHTML('beforeend', `<div class="drawer-bg" id="dbg"></div><div class="drawer" id="drw">${avatar(GUEST,40,false)}<div class="nm">${t('guest')}</div><div style="color:var(--muted);margin-bottom:20px">${t('browsing_no_account')}</div>
+      <a href="#" data-signup>${ic('person')}${t('create_account')}</a><a href="#" data-signin>${ic('user')}${t('sign_in')}</a><a href="#/settings">${ic('gear')}${t('settings')}</a>
+      <a href="#" data-darktoggle>${ic('moon')}${document.documentElement.classList.contains('dark')?t('light_mode'):t('dark_mode')}</a></div>`);
     $('#dbg').onclick = () => { $('#dbg')?.remove(); $('#drw')?.remove(); };
     $('#drw').onclick = e => { if (e.target.closest('[data-darktoggle]')) { e.preventDefault(); setTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark'); }
       if (e.target.closest('[data-signup],[data-signin]')) return; $('#dbg')?.remove(); $('#drw')?.remove(); };
     return;
   }
   document.body.insertAdjacentHTML('beforeend', `<div class="drawer-bg" id="dbg"></div><div class="drawer" id="drw">${avatar(u,40,false)}<div class="nm">${esc(u.name)}</div><div style="color:var(--muted)">@${esc(u.handle)}</div>
-    <div class="cnt"><span><b>${fmtN(u.following_count)}</b> Following</span><span><b>${fmtN(u.followers_count)}</b> Followers</span></div>
-    <a href="#/u/${esc(u.handle)}">${ic('user')}Profile</a><a href="#/bookmarks">${ic('bookmark')}Bookmarks</a><a href="#/messages">${ic('mail')}Messages</a><a href="#/settings">${ic('gear')}Settings</a>
-    <a href="#" data-darktoggle>${ic('moon')}${document.documentElement.classList.contains('dark')?'Light mode':'Dark mode'}</a></div>`);
+    <div class="cnt"><span>${t('following_n', {n:`<b>${fmtN(u.following_count)}</b>`, count:u.following_count})}</span><span>${t('followers', {n:`<b>${fmtN(u.followers_count)}</b>`, count:u.followers_count})}</span></div>
+    <a href="#/u/${esc(u.handle)}">${ic('user')}${t('profile')}</a><a href="#/bookmarks">${ic('bookmark')}${t('bookmarks')}</a><a href="#/messages">${ic('mail')}${t('messages')}</a><a href="#/settings">${ic('gear')}${t('settings')}</a>
+    <a href="#" data-darktoggle>${ic('moon')}${document.documentElement.classList.contains('dark')?t('light_mode'):t('dark_mode')}</a></div>`);
   const close = () => { $('#dbg')?.remove(); $('#drw')?.remove(); if (refresh.later) { refresh.later = false; refresh(); } };
   $('#dbg').onclick = close;
   $('#drw').onclick = e => { if (e.target.closest('[data-darktoggle]')) { e.preventDefault(); setTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark'); } close(); };
@@ -913,19 +930,19 @@ function setTheme(t){ S.theme = t; localStorage.setItem('onet:theme', t); applyT
 
 /* ---------- Events ---------- */
 document.addEventListener('click', e => {
-  const t = e.target, c = s => t.closest(s);
+  const tg = e.target, c = s => tg.closest(s);
   let el;
-  if (c('[data-close]') || t.id === 'modal') return closeModal();
+  if (c('[data-close]') || tg.id === 'modal') return closeModal();
   if (c('[data-authmode]')) { e.preventDefault(); authMode = authMode === 'signup' ? 'signin' : 'signup'; return authScreen(); }
-  if (c('[data-forgot]')) { const em = $('#authf')?.email.value.trim(); if (!em) return toast('Enter your email first');
-    sb.auth.resetPasswordForEmail(em).then(({error}) => toast(error ? errMsg(error) : 'Check your email for a reset link')); return; }
+  if (c('[data-forgot]')) { const em = $('#authf')?.email.value.trim(); if (!em) return toast(t('enter_email'));
+    sb.auth.resetPasswordForEmail(em).then(({error}) => toast(error ? errMsg(error) : t('reset_sent'))); return; }
   if (c('[data-guest]')) { e.preventDefault(); return startGuest(); }
   if (c('[data-signup]')) { e.preventDefault(); return leaveGuest('signup'); }
   if (c('[data-signin]')) { e.preventDefault(); return leaveGuest('signin'); }
   if (S.guest) {
     if (c('[data-needauth],[data-like],[data-rt],[data-bm],[data-reply],[data-follow],[data-dm],[data-umenu],[data-compose],[data-newdm],[data-editprofile]')) { e.stopPropagation(); return guestPrompt(); }
     if ((el = c('[data-menu]'))) { e.stopPropagation(); const p = S.posts[el.dataset.menu];
-      return showMenu(el, [['link','Copy text','copy'], ['person','Sign up to do more','join']], a => { if (a === 'copy') navigator.clipboard?.writeText(p.text).then(() => toast('Copied to clipboard')); else guestPrompt(); }); }
+      return showMenu(el, [['link',t('copy_text'),'copy'], ['person',t('sign_up_more'),'join']], a => { if (a === 'copy') navigator.clipboard?.writeText(p.text).then(() => toast(t('copied'))); else guestPrompt(); }); }
     if (c('[data-drawer]')) return drawer();
   }
   if (!S.me && !S.guest) return;
@@ -947,9 +964,9 @@ document.addEventListener('click', e => {
   if (c('[data-retry]')) { invalidate(''); for (const k of Object.keys(L)) if (L[k].err) delete L[k]; return render(true); }
   if (c('[data-back]')) { if (history.length > 1) history.back(); else location.hash = '#/home'; return; }
   if (c('[data-banout]')) { sb.auth.signOut(); return; }
-  if (c('[data-logout]')) { if (confirm('Log out of oNet?')) sb.auth.signOut(); return; }
+  if (c('[data-logout]')) { if (confirm(t('logout_confirm'))) sb.auth.signOut(); return; }
   if (c('[data-deleteacct]')) {
-    if (prompt('This permanently deletes your account, posts and messages. Type DELETE to confirm.') !== 'DELETE') return;
+    if (prompt(t('delete_prompt')) !== 'DELETE') return;
     deleteAccount(); return;
   }
   if ((el = c('[data-tab]'))) { feedTab = el.dataset.tab; return render(); }
@@ -962,7 +979,7 @@ document.addEventListener('click', e => {
   if ((el = c('[data-post]')) && !el.hasAttribute('data-nonav')) { if (getSelection().toString()) return; location.hash = '#/post/' + el.dataset.post; }
 });
 async function deleteAccount(){
-  toast('Deleting your account…');
+  toast(t('deleting'));
   try {
     const bucket = sb.storage.from('media');
     for (;;) { // remove the user's photos through the Storage API, 100 at a time
@@ -972,15 +989,15 @@ async function deleteAccount(){
       if (files.length < 100) break;
     }
     await q(sb.rpc('delete_my_account'));
-    toast('Your account was deleted');
+    toast(t('acct_deleted'));
     await sb.auth.signOut({ scope:'local' });
   } catch (err) { toast(errMsg(err)); }
 }
 async function loadMore(){
   const e = L['feed:' + feedTab]; if (!e || !e.data || e.more) return;
   const oldest = Math.min(...e.data.map(i => i.ts)); e.more = true;
-  const b = $('[data-more]'); if (b) b.textContent = 'Loading…';
-  try { const more = await loadFeed(feedTab, oldest); e.data.push(...more); if (!more.length) toast("You're all caught up"); }
+  const b = $('[data-more]'); if (b) b.textContent = t('loading');
+  try { const more = await loadFeed(feedTab, oldest); e.data.push(...more); if (!more.length) toast(t('caught_up')); }
   catch (err) { toast(errMsg(err)); }
   e.more = false; refresh();
 }
@@ -990,7 +1007,7 @@ function showPending(){
   pending = []; feedTab = feedTab; if (!location.hash.includes('home')) location.hash = '#/home';
   render(true); window.scrollTo({top:0, behavior:'smooth'});
 }
-document.addEventListener('change', e => { if (e.target.matches('[data-theme]')) setTheme(e.target.value); });
+document.addEventListener('change', e => { if (e.target.matches('[data-theme]')) setTheme(e.target.value); if (e.target.matches('[data-lang]')) setLang(e.target.value); });
 document.addEventListener('keydown', e => {
   if (e.target.matches('[data-searchbox]') && e.key === 'Enter' && e.target.value.trim()) { location.hash = '#/search/' + encodeURIComponent(e.target.value.trim()); e.target.blur(); }
   if (e.key === 'Escape') { if ($('#modal')) closeModal(); closeMenu(); }
@@ -1024,7 +1041,7 @@ async function startSession(session){
   try {
     let prof = null;
     for (let i = 0; i < 5 && !prof; i++) { prof = await q(sb.from('profiles').select('*').eq('id', uid).maybeSingle()); if (!prof) await new Promise(r => setTimeout(r, 600)); }
-    if (!prof) throw new Error('Your profile could not be loaded.');
+    if (!prof) throw new Error(t('profile_fail'));
     addUser(prof);
     const [fol, bms, blk] = await Promise.all([
       q(sb.from('follows').select('followee_id').eq('follower_id', uid)),
@@ -1055,9 +1072,9 @@ function subscribe(){
       if (hidden(n.actor_id)) return;
       S.unreadNotes++; invalidate('notes');
       if (!S.users[n.actor_id]) { const u = await q(sb.from('profiles').select('*').eq('id', n.actor_id).maybeSingle()).catch(() => null); addUser(u); }
-      const who = S.users[n.actor_id]?.name || 'Someone';
+      const who = S.users[n.actor_id]?.name || t('someone');
       if (n.type === 'follow') { me().followers_count++; }
-      toast({like:`${who} liked your post`, repost:`${who} reposted your post`, follow:`${who} followed you`, reply:`${who} replied to you`, mention:`${who} mentioned you`}[n.type]);
+      toast(t('n_' + n.type, {name:who}));
       if (location.hash === '#/notifications') refresh(); else updateBadges();
     })
     .on('postgres_changes', { event:'INSERT', schema:'public', table:'messages', filter:`recipient_id=eq.${S.me}` }, async ({ new: m }) => {
@@ -1067,7 +1084,7 @@ function subscribe(){
       invalidate('convs');
       const inChat = S.users[m.sender_id] && decodeURIComponent(location.hash).toLowerCase() === ('#/dm/' + S.users[m.sender_id].handle).toLowerCase();
       if (inChat) { S.unreadDMs[m.sender_id] = 1; markChatRead(m.sender_id); }
-      else { S.unreadDMs[m.sender_id] = (S.unreadDMs[m.sender_id] || 0) + 1; toast(`New message from ${S.users[m.sender_id]?.name || 'someone'}`); haptic(); }
+      else { S.unreadDMs[m.sender_id] = (S.unreadDMs[m.sender_id] || 0) + 1; toast(t('new_dm_from', {name:S.users[m.sender_id]?.name || t('someone')})); haptic(); }
       if (inChat || location.hash === '#/messages') refresh(); else updateBadges();
     })
     .subscribe();
